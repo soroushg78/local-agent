@@ -1,0 +1,195 @@
+services:
+  # ----------------------------------------------------------------------------
+  # 1. llama-server: Dedicated GPU Inference Engine (RTX 3050 6GB - 5.10GB WSL2 Cap)
+  # ----------------------------------------------------------------------------
+  llama-server:
+    image: ghcr.io/ggerganov/llama.cpp:server-cuda
+    container_name: symphonic-llama-server
+    restart: unless-stopped
+    ports:
+      - "${LLAMA_SERVER_PORT:-8080}:8080"
+    volumes:
+      - ./models:/models:ro
+    command:
+      - "-m"
+      - "/models/${LLAMA_MODEL_FILENAME:-qwen2.5-coder-7b-instruct-iq4_xs.gguf}"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8080"
+      - "-ngl"
+      - "99"
+      - "-c"
+      - "${LLAMA_CONTEXT_SIZE:-12288}"
+      - "-np"
+      - "1"
+      - "-fa"
+      - "on"
+      - "-ctk"
+      - "q8_0"
+      - "-ctv"
+      - "q8_0"
+      - "--cache-reuse"
+      - "256"
+      - "--metrics"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    mem_limit: 2048m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 25s
+    networks:
+      - symphonic-net
+
+  # ----------------------------------------------------------------------------
+  # 2. falkordb: Code Contracts Graph Store + Redis Protocol State Machine
+  # ----------------------------------------------------------------------------
+  falkordb:
+    image: falkordb/falkordb:latest
+    container_name: symphonic-falkordb
+    restart: unless-stopped
+    ports:
+      - "${FALKORDB_PORT:-6379}:6379"
+      - "${FALKORDB_UI_PORT:-3000}:3000"
+    volumes:
+      - falkordb_data:/data
+    mem_limit: 1024m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks:
+      - symphonic-net
+
+  # ----------------------------------------------------------------------------
+  # 3. qdrant: Dense & Sparse Hybrid Vector Database
+  # ----------------------------------------------------------------------------
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: symphonic-qdrant
+    restart: unless-stopped
+    ports:
+      - "${QDRANT_PORT:-6333}:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    mem_limit: 1536m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:6333/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - symphonic-net
+
+  # ----------------------------------------------------------------------------
+  # 4. infinity: Ultra-lightweight CPU/ONNX Embedding & Reranker Service
+  # ----------------------------------------------------------------------------
+  infinity:
+    image: michaelf34/infinity:latest-cpu
+    container_name: symphonic-infinity
+    restart: unless-stopped
+    ports:
+      - "${INFINITY_PORT:-7997}:7997"
+    volumes:
+      - infinity_cache:/root/.cache
+    command: >
+      v2
+      --model-id ${INFINITY_EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
+      --model-id ${INFINITY_RERANKER_MODEL:-BAAI/bge-reranker-base}
+      --port 7997
+      --device cpu
+    mem_limit: 1536m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:7997/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 25s
+    networks:
+      - symphonic-net
+
+  # ----------------------------------------------------------------------------
+  # 5. phoenix: Observability, OTel Traces & Prompt Inspection
+  # ----------------------------------------------------------------------------
+  phoenix:
+    image: arizeai/phoenix:latest
+    container_name: symphonic-phoenix
+    restart: unless-stopped
+    ports:
+      - "${PHOENIX_PORT:-6006}:6006"
+      - "${PHOENIX_GRPC_PORT:-4317}:4317"
+    volumes:
+      - phoenix_data:/root/.phoenix
+    mem_limit: 1024m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:6006/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - symphonic-net
+
+  # ----------------------------------------------------------------------------
+  # 6. orchestrator: FastAPI Hexagonal Agentic Orchestrator
+  # ----------------------------------------------------------------------------
+  orchestrator:
+    build:
+      context: ./orchestrator
+      dockerfile: Dockerfile
+    container_name: symphonic-orchestrator
+    restart: unless-stopped
+    ports:
+      - "${ORCHESTRATOR_PORT:-8000}:8000"
+    volumes:
+      - ./orchestrator/src:/app/src
+      - ./docs_corpus:/app/docs_corpus:ro
+      - ${HOST_PROJECTS_DIR:-./workspace}:/workspace:ro
+    env_file:
+      - .env
+    depends_on:
+      falkordb:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      infinity:
+        condition: service_healthy
+      phoenix:
+        condition: service_healthy
+      llama-server:
+        condition: service_started
+    mem_limit: 1024m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - symphonic-net
+
+networks:
+  symphonic-net:
+    name: symphonic-net
+    driver: bridge
+
+volumes:
+  falkordb_data:
+    name: symphonic_falkordb_data
+  qdrant_data:
+    name: symphonic_qdrant_data
+  infinity_cache:
+    name: symphonic_infinity_cache
+  phoenix_data:
+    name: symphonic_phoenix_data
