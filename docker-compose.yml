@@ -3,7 +3,7 @@ services:
   # 1. llama-server: Dedicated GPU Inference Engine (RTX 3050 6GB - 5.10GB WSL2 Cap)
   # ----------------------------------------------------------------------------
   llama-server:
-    image: ghcr.io/ggerganov/llama.cpp:server-cuda
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
     container_name: symphonic-llama-server
     restart: unless-stopped
     ports:
