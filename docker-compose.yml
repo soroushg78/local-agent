@@ -123,7 +123,7 @@ services:
   # 5. phoenix: Observability, OTel Traces & Prompt Inspection
   # ----------------------------------------------------------------------------
   phoenix:
-    image: arizeai/phoenix:latest
+    image: arizephoenix/phoenix:latest
     container_name: symphonic-phoenix
     restart: unless-stopped
     ports:
