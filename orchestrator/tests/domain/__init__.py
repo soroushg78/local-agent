@@ -1,2 +1,2 @@
-﻿"""Domain layer unit tests."""
+"""Domain layer unit tests."""
 

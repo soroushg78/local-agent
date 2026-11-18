@@ -1,2 +1,2 @@
-﻿"""Vector database adapters (Qdrant)."""
+"""Vector database adapters (Qdrant)."""
 

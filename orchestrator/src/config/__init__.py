@@ -1,2 +1,2 @@
-﻿"""Configuration and dependency injection container."""
+"""Configuration and dependency injection container."""
 

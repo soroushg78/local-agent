@@ -1,2 +1,2 @@
-﻿"""Telemetry and observability adapters (Arize Phoenix, HUD)."""
+"""Telemetry and observability adapters (Arize Phoenix, HUD)."""
 

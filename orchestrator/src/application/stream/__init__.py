@@ -1,2 +1,2 @@
-﻿"""Outbound stream interceptor and AST syntax guard."""
+"""Outbound stream interceptor and AST syntax guard."""
 

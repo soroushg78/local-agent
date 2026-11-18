@@ -1,2 +1,2 @@
-﻿"""Symphonic Agent Orchestrator root package."""
+"""Symphonic Agent Orchestrator root package."""
 

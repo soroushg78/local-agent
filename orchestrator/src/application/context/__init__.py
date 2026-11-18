@@ -1,2 +1,2 @@
-﻿"""Pipeline execution context carriers."""
+"""Pipeline execution context carriers."""
 

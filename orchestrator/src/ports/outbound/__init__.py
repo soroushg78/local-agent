@@ -1,2 +1,2 @@
-﻿"""Outbound ports for external service abstraction."""
+"""Outbound ports for external service abstraction."""
 

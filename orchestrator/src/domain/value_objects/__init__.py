@@ -1,2 +1,2 @@
-﻿"""Domain value objects (TokenBudget, ActionFingerprint, IntentType)."""
+"""Domain value objects (TokenBudget, ActionFingerprint, IntentType)."""
 

@@ -1,2 +1,2 @@
-﻿"""Independent pipeline stages (IPipelineStage implementations)."""
+"""Independent pipeline stages (IPipelineStage implementations)."""
 

@@ -1,2 +1,2 @@
-﻿"""Adapters integration tests."""
+"""Adapters integration tests."""
 

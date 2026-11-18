@@ -1,2 +1,2 @@
-﻿"""Code and Markdown parser adapters (tree-sitter)."""
+"""Code and Markdown parser adapters (tree-sitter)."""
 

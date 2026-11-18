@@ -1,2 +1,2 @@
-﻿"""Layer 3: Application orchestration and business logic."""
+"""Layer 3: Application orchestration and business logic."""
 

@@ -1,86 +1,77 @@
 # 📋 Symphonic Orchestrator - وضعیت پیشرفت و سند انتقال نشست (Session Handover)
 
-> **توجه برای ایجنت جدید:** این سند خلاصه‌ی دقیق تمام اقدامات انجام‌شده در نشست جاری است تا بتوانید دقیقاً از نقطه‌ی توقف ادامه دهید. سند مرجع و تغییرناپذیر سیستم `ARCHITECTURE.md` است که باید قوانین آن مو به مو رعایت شوند.
+> **توجه برای ایجنت جدید / ادامه کار:** این سند وضعیت دقیق و به‌روز پروژه است. سند مرجع اصلی و تغییرناپذیر سیستم `ARCHITECTURE.md` است که نباید تغییر داده شود.
 
 ---
 
-## ۱. مشخصات عمومی پروژه و مخزن گیت
-* **مخزن گیت‌هاب:** [https://github.com/soroushg78/local-agent](https://github.com/soroushg78/local-agent)
-* **شاخه فعال:** `main`
-* **معماری:** هگزاگونال (Ports & Adapters) طبق استاندارد `ARCHITECTURE.md`.
-* **محدودیت سخت‌افزاری:** کارت گرافیک `NVIDIA GeForce RTX 3050 Laptop (6GB VRAM)` — سقف مجاز مصرف در WSL2: حداکثر **5.10 GB**.
-* **گردش کار توسعه (Dual Environment):**
-  * **محیط ویندوز (`C:\python`):** صرفاً برای توسعه و کدنویسی با هوش مصنوعی و پوش به گیت‌هاب.
-  * **محیط لینوکس WSL2 (`/home/soroush/python` در یوزر `soroush`):** فایل‌سیستم بومی `ext4` برای اجرای کانتینرهای داکر بدون گلوگاه فایل‌سیستم و دسترسی مستقیم به GPU.
+## ۱. وضعیت کلی فازها
+
+| فاز | عنوان | وضعیت | خلاصه خروجی و نتیجه Test Gate |
+| :--- | :--- | :---: | :--- |
+| **فاز ۱** | **زیرساخت و سلامت (`Infrastructure & Health`)** | **تکمیل و تایید سخت‌گیرانه (۱۰۰٪)** ✅ | ۶ کانتینر Healthy، VRAM روی `4.55 GiB / 5.10 GB`، مدل `BAAI/bge-small-en-v1.5` تاییدشده در `/models` (`verify_phase.py --phase 1`). |
+| **فاز ۲** | **لایه هسته و پورت‌ها (`Domain & Ports`)** | **تکمیل و تایید کامل (۱۰۰٪)** ✅ | ۱۸ فایل Domain/Ports + ۳ سوئیت تست (`23 passed in 0.12s`)، `mypy --strict` بدون خطا در ۲۵ فایل سورس و ۵ فایل تست (`verify_phase.py --phase 2`). |
+| **فاز ۳** | **آداپتورهای LLM، توکنایزر، مترجم و درگاه OpenAI** | **آماده شروع** 🚀 | اتصال واقعی به `llama-server`، اندپوینت `/v1/chat/completions`، `settings.py` و `container.py`. |
 
 ---
 
-## ۲. تحویل‌های تکمیل‌شده در فاز ۱ (Infrastructure & Health)
-
-### ۲.۱. ساختار پوشه‌ها و پکیج‌ها (Directory Tree)
-* ساختار کامل هگزاگونال ایجاد شده و در تمام بسته‌ها فایل‌های تمیز `__init__.py` حاوی Docstring معماری قرار گرفته‌اند:
-  * `domain/` (`entities`, `value_objects`, `exceptions`)
-  * `ports/` (`inbound`, `outbound`)
-  * `application/` (`context`, `stages`, `stream`, `services`)
-  * `adapters/` (`llm`, `vector`, `embedding`, `graph_and_state`, `parser`, `telemetry`)
-  * `presentation/` (`api`, `schemas`, `hud`, `templates`)
-  * `tests/` (`domain`, `ports`, `application`, `adapters`)
-  * `docs_corpus/` (`golang`, `laravel`, `react`, `inertia`)
-  * `models/`
-  * `scripts/`
-
-### ۲.۲. فایل‌های زیرساخت و متغیرهای محیطی
-* **`docker-compose.yml`:** تعریف کامل هر ۶ سرویس (`llama-server`, `falkordb`, `qdrant`, `infinity`, `phoenix`, `orchestrator`)، شبکه داخلی `symphonic-net`، دسترسی GPU اختصاصی به llama-server، فلگ‌های کش KV (`-fa on -ctk q8_0 -ctv q8_0 -c 8192`) و سقف مجموع RAM هشت گیگابایت.
-  * *اصلاحات اعمال‌شده:* تغییر ایمیج llama-server به `ghcr.io/ggml-org/llama.cpp:server-cuda` و phoenix به `arizephoenix/phoenix:latest`.
-* **`.env` و `.env.example`:** پیکربندی کامل سرویس‌ها و پورت‌ها با تنظیمات مدل `Q4_K_M` و کانتکست ۸۱۹۲.
-* **`orchestrator/pyproject.toml`:** پکیج‌بندی استاندارد با کتابخانه‌های سازگار `tree-sitter>=0.23.0`، `tree-sitter-go`، `tree-sitter-php`، `tree-sitter-typescript`، `fastapi`، `uvicorn`، `httpx`، `pydantic-settings`، `redis`، `falkordb`، `qdrant-client`، `arize-phoenix-otel`، `pytest` و `mypy`.
-* **`orchestrator/Dockerfile`:** ایمیج `python:3.12-slim-bookworm` با ابزارهای کامپایل C (`build-essential`, `curl`).
-* **`orchestrator/src/main.py`:** اندپوینت موقت `/health` فاز ۱.
-* **`scripts/verify_phase.py`:** اسکریپت تست خودکار با پایتون خالص (بدون وابستگی خارجی) برای پایش سلامت ۶ کانتینر و سنجش VRAM با `nvidia-smi`.
+## ۲. مشخصات پروژه و محیط اجرا
+* **مخزن گیت‌هاب:** [https://github.com/soroushg78/local-agent](https://github.com/soroushg78/local-agent) (شاخه `main`)
+* **معماری:** هگزاگونال (Ports & Adapters) + اصل تک‌مسئولیتی سخت‌گیرانه (SRP ≤ ۲۰۰ خط در هر فایل).
+* **سخت‌افزار:** `NVIDIA GeForce RTX 3050 6GB Laptop GPU` (سقف مجاز VRAM در WSL2: **5.10 GB**).
+* **محیط دوگانه (Dual Environment):**
+  * **ویندوز (`C:\python`):** ویرایش و کدنویسی.
+  * **لینوکس WSL2 (`/home/soroush/python` روی Ubuntu-22.04):** فایل‌سیستم بومی `ext4` برای اجرای داکر و دسترسی مستقیم GPU.
 
 ---
 
-## ۳. وضعیت دقیق مدل هوش مصنوعی (GGUF)
-* مدل **`Qwen2.5-Coder-7B-Instruct`** با کوانتایز **`Q4_K_M`** (حجم **۴.۶۸ گیگابایت** = ۴,۶۸۳,۰۷۴,۰۴۸ بایت) از بلاب‌های Ollama استخراج شد و هدر `GGUF` آن تایید شد.
-* مدل هم در مسیر ویندوز و هم به صورت Native در فایل‌سیستم WSL2 در آدرس زیر کپی شده و آماده است:
-  `/home/soroush/python/models/qwen2.5-coder-7b-instruct-q4_k_m.gguf`
-* مقدار کانتکست در `.env` روی `8192` قرار دارد که مصرف نهایی VRAM را روی حدود **~۴.۸۵ گیگابایت** نگه می‌دارد (کاملاً زیر سقف ۵.۱۰ گیگابایت RTX 3050).
+## ۳. خلاصه دستاوردهای تاییدشده
+
+### الف) فاز ۱ — زیرساخت و سلامت (`python3 scripts/verify_phase.py --phase 1`)
+* **مدل مستقر:** `qwen2.5-coder-7b-instruct-q4_k_m.gguf` (`4.68 GB` دیسک = `4.36 GiB` مبنای ۲ + کش `q8_0` با `-c 8192` ← مصرف واقعی **`4.55 GiB` / `4659 MiB`**).
+* **۶ سرویس داکر (همگی Healthy با وابستگی سخت‌گیرانه `service_healthy`):**
+  * `symphonic-llama-server` (`:8080`) — HTTP 200 OK (`4.1ms`)
+  * `symphonic-falkordb` (`:6379`, `:3000`) — Redis PONG OK (`0.6ms`)
+  * `symphonic-qdrant` (`:6333`) — HTTP 200 OK (`1.3ms`) *(Healthcheck بومی `/dev/tcp` چون ایمیج فاقد `curl`/`wget` است)*
+  * `symphonic-infinity` (`:7997`) — HTTP 200 OK \| Loaded: `BAAI/bge-small-en-v1.5` (`8.9ms`)
+  * `symphonic-phoenix` (`:6006`, `:4317`) — HTTP 200 OK (`4.0ms`)
+  * `symphonic-orchestrator` (`:8000`) — HTTP 200 OK (`1.5ms`) *(CORS محدود به `localhost`/`127.0.0.1`)*
+
+### ب) فاز ۲ — لایه Domain و لایه Ports (`python3 scripts/verify_phase.py --phase 2`)
+* **لایه Domain (`orchestrator/src/domain/` — ۸ فایل، پایتون خالص، صفر ایمپورت خارجی):**
+  * `entities/chat_message.py` (`ChatMessage`, `MessageRole`, `XmlToolCall` با تشخیص فارسی و استخراج تگ‌های XML روکد)
+  * `entities/code_contract.py` (`FileContract`, `TypeDefinition`, `MethodSignature` با رندر قرارداد جعبه‌سیاه بدون بدنه کد)
+  * `entities/task_node.py` (`TaskPlan`, `SubTask`, `TaskStatus`, `EpisodicSummary` با ماشین وضعیت خطی/DAG و فولد حافظه)
+  * `entities/doc_chunk.py` (`DocChunk` با امتیاز Reranker و رندر برای بلوک ۳)
+  * `value_objects/token_budget.py` (`TokenBudget` با پروفایل‌های `default_12k`، `default_8k` و `for_context_window`)
+  * `value_objects/action_fingerprint.py` (`ActionFingerprint` با هش دترمینستیک SHA-256 برای ضد لوپ)
+  * `value_objects/intent_type.py` (`IntentType` و `TechStack` با تشخیص خودکار از پسوند فایل)
+  * `exceptions/domain_exceptions.py` (`DomainError`, `TokenBudgetExceededError`, `CircuitOpenError`, `SyntaxValidationError`, `ContractExtractionError`, `TranspilationError`, `InvalidStateTransitionError`)
+* **لایه Ports (`orchestrator/src/ports/` — ۱۰ فایل، قراردادهای `typing.Protocol`):**
+  * **Outbound (۹ فایل):** `ILLMProvider` (+ `LLMGenerationConfig`), `ITokenizer`, `IPromptTranspiler` (+ `TranspiledPrompt`), `IVectorStore`, `IEmbeddingProvider`, `IRerankerProvider`, `IGraphStore`, `IStateStore`, `ICodeParser` (+ `SyntaxCheckResult`), `ITelemetrySink` (+ `TelemetryEvent`)
+  * **Inbound (۱ فایل):** `IPipelineContext`, `IPipelineStage`
+* **تست‌های واحد و گارد معماری (`orchestrator/tests/` — ۳ فایل، ۲۳ تست):**
+  * `tests/domain/test_value_objects.py` و `tests/domain/test_entities.py`
+  * `tests/ports/test_architecture_and_ports.py`: اسکن خودکار AST برای تضمین صفر وابستگی خارجی + تست سقف ۲۰۰ خط SRP برای تمام فایل‌های Domain/Ports + تست انطباق Protocolها.
+  * **نتیجه اجرا در `symphonic-orchestrator`:** `23 passed in 0.12s` ✅ | `mypy --strict src/domain src/ports`: `Success: no issues found in 25 source files` ✅ | `mypy --strict tests/domain tests/ports`: `Success: no issues found in 5 source files` ✅
+  * *(بهداشت فایل‌ها: کاراکترهای UTF-8 BOM باقی‌مانده از PowerShell در `__init__.py`ها پاکسازی شدند و `CODE_REVIEW.md` حذف شد).*
 
 ---
 
-## ۴. وضعیت دانلود و ایمیج‌های داکر تا این لحظه
-
-| نام سرویس | ایمیج داکر | وضعیت | حجم دانلود شده |
-| :--- | :--- | :---: | :---: |
-| **`falkordb`** | `falkordb/falkordb:latest` | **آماده (۱۰۰٪)** ✅ | ۶۸۴ مگابایت |
-| **`qdrant`** | `qdrant/qdrant:latest` | **آماده (۱۰۰٪)** ✅ | ۲۸۲ مگابایت |
-| **`infinity`** | `michaelf34/infinity:latest-cpu` | **آماده (۱۰۰٪)** ✅ | ۳.۶۳ گیگابایت |
-| **`phoenix`** | `arizephoenix/phoenix:latest` | **آماده (۱۰۰٪)** ✅ | ۱.۴۴ گیگابایت |
-| **`orchestrator`** | `python-orchestrator:latest` | **بیلد شده (۱۰۰٪)** ✅ | ۸۳۷ مگابایت |
-| **`llama-server`** | `ghcr.io/ggml-org/llama.cpp:server-cuda` | **در حال تکمیل (~۱.۸GB مانده)** ⏳ | لایه‌های پایه دانلود شده، لایه CUDA مانده |
-
-> تمام لایه‌های دانلودشده فوق در کش لوکال داکر ذخیره هستند و نیازی به دانلود مجدد ندارند.
+## ۴. یادداشت‌های مهندسی برای فازهای آینده
+* **فاز ۴ (HUD):** پوسته پایه و WebSocket در فاز ۴ ساخته می‌شود و پنل‌های تخصصی هر مرحله به صورت تدریجی همگام با فازهای ۵ تا ۱۱ تکمیل می‌شوند.
+* **فاز ۸ (`HybridRagRetrievalStage`):** پیش از فعال‌سازی مجدد `--model-id BAAI/bge-reranker-base` در `infinity` (کش ONNX آن در والیوم `symphonic_infinity_cache` ذخیره است)، بودجه رم کانتینرها بازتوزیع شود تا مجموع کل زیر `8 GB` بماند.
+* **فاز ۹ (`DagTaskPlannerStage`):** با توجه به ظرفیت مدل ۷B، پیاده‌سازی با تسک‌لیست خطی ساده و قابل اتکا (`TaskPlan` خطی + `EpisodicSummary`) شروع شود.
+* **فاز ۱۱ (`MicroRepairService`):** اجازه تا ۲ تلاش اصلاح سینتکسی برای نرخ موفقیت بالاتر روی مدل ۷B در نظر گرفته شود.
 
 ---
 
-## ۵. گام‌های دقیق برای تکمیل فاز ۱ در نشست بعدی
+## ۵. نقشه راه فاز ۳ — گام بعدی (`LlamaCppAdapter` + `Tokenizer` + `PromptTranspiler` + درگاه OpenAI)
 
-به محض شروع کار در نشست جدید، دستورات زیر در ترمینال **WSL** (در مسیر `/home/soroush/python`) اجرا می‌شوند:
-
-۱. **ادامه دانلود آخرین ایمیج و بالا آوردن کانتینرها:**
-   ```bash
-   cd /home/soroush/python
-   docker compose up -d
-   ```
-   *(داکر ادامه‌ی لایه ۱.۸ گیگابایتی `llama-server` را دانلود می‌کند و هر ۶ کانتینر را استارت می‌زند).*
-
-۲. **ارزیابی سلامت و سقف VRAM:**
-   ```bash
-   python3 scripts/verify_phase.py --wait 60
-   ```
-   *(پس از تایید پیام سبز `ALL CHECKS PASSED`، فاز ۱ رسماً خاتمه می‌یابد).*
-
-۳. **ورود مستقیم به فاز ۲:**
-   شروع پیاده‌سازی بخش ۷ سند `ARCHITECTURE.md`:
-   * کدنویسی لایه Domain: `chat_message.py`, `task_node.py`, `code_contract.py`, `doc_chunk.py`, `token_budget.py`, `action_fingerprint.py`, `intent_type.py`, `domain_exceptions.py`.
-   * کدنویسی لایه Ports: اینترفیس‌های `typing.Protocol` در `ports/outbound/` و `ports/inbound/`.
+طبق بخش ۷ سند `ARCHITECTURE.md`:
+1. **`orchestrator/src/config/settings.py`:** خواندن متغیرهای `.env` با `Pydantic BaseSettings`.
+2. **`orchestrator/src/adapters/llm/llama_cpp_adapter.py`:** پیاده‌سازی `ILLMProvider` (استریم SSE و غیراستریم) و `ITokenizer` (اندپوینت `/tokenize` در `llama-server`).
+3. **`orchestrator/src/adapters/llm/llm_prompt_transpiler.py`:** پیاده‌سازی `IPromptTranspiler` برای ترجمه سریع فارسی به مشخصات فنی انگلیسی (`temperature=0.0`).
+4. **`orchestrator/src/presentation/schemas/openai_DTOs.py`:** مدل‌های Pydantic سازگار با استاندارد OpenAI.
+5. **`orchestrator/src/presentation/api/v1_openai_router.py`:** اندپوینت‌های `/v1/chat/completions` (با پشتیبانی از `stream=true/false`) و `/v1/models`.
+6. **`orchestrator/src/config/container.py` و `orchestrator/src/main.py`:** تزریق وابستگی‌ها (DI Container) و اتصال روترها.
+7. **Test Gate فاز ۳:** ارسال پرامپت فارسی با `curl` به `http://localhost:8000/v1/chat/completions` و تایید ترجمه به انگلیسی فنی و دریافت استریم زنده پاسخ (همراه با تست‌های واحد و `mypy --strict`).

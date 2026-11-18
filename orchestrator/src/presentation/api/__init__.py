@@ -1,2 +1,2 @@
-﻿"""REST API controllers and routers."""
+"""REST API controllers and routers."""
 

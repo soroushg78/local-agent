@@ -1,2 +1,2 @@
-﻿"""Domain entities (ChatMessage, TaskNode, FileContract, DocChunk)."""
+"""Domain entities (ChatMessage, TaskNode, FileContract, DocChunk)."""
 

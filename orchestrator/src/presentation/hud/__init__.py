@@ -1,2 +1,2 @@
-﻿"""Cockpit HUD presentation router."""
+"""Cockpit HUD presentation router."""
 

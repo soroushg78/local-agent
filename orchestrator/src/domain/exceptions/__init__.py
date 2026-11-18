@@ -1,2 +1,2 @@
-﻿"""Domain specific exceptions (CircuitOpenError, SyntaxValidationError)."""
+"""Domain specific exceptions (CircuitOpenError, SyntaxValidationError)."""
 

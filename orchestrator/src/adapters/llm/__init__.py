@@ -1,2 +1,2 @@
-﻿"""LLM inference and prompt transpiler adapters."""
+"""LLM inference and prompt transpiler adapters."""
 

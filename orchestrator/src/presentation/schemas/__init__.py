@@ -1,2 +1,2 @@
-﻿"""Data transfer objects (OpenAI DTOs)."""
+"""Data transfer objects (OpenAI DTOs)."""
 

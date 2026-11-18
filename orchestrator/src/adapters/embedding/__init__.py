@@ -1,2 +1,2 @@
-﻿"""Embedding and reranking adapters (Infinity)."""
+"""Embedding and reranking adapters (Infinity)."""
 

@@ -1,2 +1,2 @@
-﻿"""Application domain services (indexing, ingestion)."""
+"""Application domain services (indexing, ingestion)."""
 

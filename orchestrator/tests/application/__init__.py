@@ -1,2 +1,2 @@
-﻿"""Application layer pipeline tests."""
+"""Application layer pipeline tests."""
 

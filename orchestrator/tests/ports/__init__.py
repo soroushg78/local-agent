@@ -1,2 +1,2 @@
-﻿"""Ports layer contract tests."""
+"""Ports layer contract tests."""
 
