@@ -67,8 +67,9 @@ SERVICES_CONFIG = [
     {
         "name": "infinity",
         "container": "symphonic-infinity",
-        "type": "http",
+        "type": "infinity",
         "url": "http://localhost:7997/health",
+        "models_url": "http://localhost:7997/models",
         "port": 7997,
         "description": "Lightweight CPU Embedding & Reranker Service",
     },
@@ -99,9 +100,15 @@ def print_banner() -> None:
 
 def check_gpu_vram() -> Tuple[bool, Dict[str, Any]]:
     """Inspects NVIDIA GPU VRAM usage using nvidia-smi."""
+    nvidia_smi_bin = "nvidia-smi"
+    if os.path.exists("/usr/lib/wsl/lib/nvidia-smi"):
+        nvidia_smi_bin = "/usr/lib/wsl/lib/nvidia-smi"
+    elif os.path.exists("/mnt/c/Windows/System32/nvidia-smi.exe"):
+        nvidia_smi_bin = "/mnt/c/Windows/System32/nvidia-smi.exe"
+
     try:
         cmd = [
-            "nvidia-smi",
+            nvidia_smi_bin,
             "--query-gpu=gpu_name,memory.total,memory.used,memory.free,utilization.gpu",
             "--format=csv,noheader,nounits",
         ]
@@ -192,6 +199,32 @@ def check_http_health(url: str, timeout: float = 1.5) -> Tuple[bool, str, float]
         return False, f"Connection Failed: {type(e).__name__}", elapsed_ms
 
 
+def check_infinity_health(
+    health_url: str, models_url: str, timeout: float = 2.0
+) -> Tuple[bool, str, float]:
+    """Tests Infinity /health AND verifies at least one embedding model is loaded via /models."""
+    ok, msg, lat = check_http_health(health_url, timeout=timeout)
+    if not ok:
+        return False, msg, lat
+
+    start_time = time.time()
+    try:
+        req = urllib.request.Request(
+            models_url,
+            headers={"User-Agent": "Symphonic-HealthCheck/1.0"},
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            elapsed_ms = lat + (time.time() - start_time) * 1000.0
+            payload = json.loads(resp.read().decode("utf-8"))
+            models = [m.get("id", "") for m in payload.get("data", [])]
+            if not models:
+                return False, "HTTP 200 OK but 0 models loaded", elapsed_ms
+            return True, f"HTTP 200 OK | Loaded: {', '.join(models)}", elapsed_ms
+    except Exception as e:
+        elapsed_ms = lat + (time.time() - start_time) * 1000.0
+        return False, f"/models check failed: {type(e).__name__}", elapsed_ms
+
+
 def check_redis_ping(host: str, port: int, timeout: float = 1.5) -> Tuple[bool, str, float]:
     """Tests a Redis / FalkorDB endpoint via raw TCP socket PING."""
     start_time = time.time()
@@ -266,6 +299,8 @@ def run_checks(verbose: bool = False) -> bool:
 
         if stype == "http":
             ok, msg, lat = check_http_health(s["url"])
+        elif stype == "infinity":
+            ok, msg, lat = check_infinity_health(s["url"], s["models_url"])
         elif stype == "redis":
             ok, msg, lat = check_redis_ping(s["host"], s["port"])
         else:
@@ -283,24 +318,71 @@ def run_checks(verbose: bool = False) -> bool:
     print()
     print(f"{BOLD}================================================================={RESET}")
 
-    # Summary Assessment
-    if all_endpoints_healthy and (not gpu_ok or gpu_info.get("under_cap", True)):
+    # Summary Assessment (strict: GPU check MUST succeed and be under cap)
+    gpu_verified_pass = gpu_ok and bool(gpu_info.get("under_cap", False))
+    if all_endpoints_healthy and gpu_verified_pass:
         print(f"{BOLD}{GREEN}✅ PHASE 1 INFRASTRUCTURE & HEALTH: ALL CHECKS PASSED!{RESET}")
-        print(f"   All 6 services are healthy, responsive, and within hardware limits.")
+        print(f"   All 6 services are healthy, models verified, and VRAM is within limits.")
         print(f"   The workspace is fully prepared for Phase 2 (Domain & Ports).")
         return True
     else:
-        print(f"{BOLD}{YELLOW}⏳ PHASE 1 STATUS: SERVICES PENDING OR STARTING UP{RESET}")
-        print(f"   Review the failed items above. If containers were just started,")
-        print(f"   they might still be pulling images, downloading models, or initializing.")
+        if not gpu_ok:
+            print(f"{BOLD}{RED}❌ PHASE 1 FAILED: GPU verification via nvidia-smi did not succeed!{RESET}")
+        elif not gpu_info.get("under_cap", False):
+            print(f"{BOLD}{RED}❌ PHASE 1 FAILED: VRAM consumption exceeds {MAX_VRAM_GB:.2f} GB cap!{RESET}")
+        else:
+            print(f"{BOLD}{YELLOW}⏳ PHASE 1 STATUS: SERVICES PENDING OR STARTING UP{RESET}")
+        print(f"   Review the failed items above before proceeding to Phase 2.")
         return False
 
 
+def run_phase2_checks() -> bool:
+    """Runs Phase 2 Test Gate (pytest + mypy --strict) inside symphonic-orchestrator."""
+    print(f"\n{BOLD}{CYAN}================================================================={RESET}")
+    print(f"{BOLD}{CYAN}🏛️  Symphonic Orchestrator - Phase 2 Domain & Ports Test Gate{RESET}")
+    print(f"{BOLD}{CYAN}================================================================={RESET}\n")
+
+    checks = [
+        (
+            "[1/2] Running Domain & Ports Unit Tests (pytest)...",
+            ["docker", "exec", "symphonic-orchestrator", "pytest", "-v", "tests/domain", "tests/ports"],
+        ),
+        (
+            "[2/2] Running Strict Static Type Check (mypy --strict)...",
+            ["docker", "exec", "symphonic-orchestrator", "mypy", "--strict", "src/domain", "src/ports"],
+        ),
+    ]
+
+    all_passed = True
+    for label, cmd in checks:
+        print(f"{BOLD}{label}{RESET}")
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        print(res.stdout.rstrip())
+        print()
+        if res.returncode != 0:
+            all_passed = False
+
+    print(f"{BOLD}================================================================={RESET}")
+    if all_passed:
+        print(f"{BOLD}{GREEN}✅ PHASE 2 DOMAIN & PORTS: ALL CHECKS PASSED!{RESET}")
+        return True
+    print(f"{BOLD}{RED}❌ PHASE 2 FAILED: Review pytest / mypy output above.{RESET}")
+    return False
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Symphonic Phase 1 Health Verification")
+    parser = argparse.ArgumentParser(description="Symphonic Phase Verification Runner")
+    parser.add_argument("--phase", type=int, default=1, help="Phase number to verify (implemented: 1, 2)")
     parser.add_argument("--wait", type=int, default=0, help="Wait N seconds for services to become ready")
     parser.add_argument("--interval", type=int, default=5, help="Polling interval when waiting")
     args = parser.parse_args()
+
+    if args.phase == 2:
+        sys.exit(0 if run_phase2_checks() else 1)
+
+    if args.phase != 1:
+        print(f"{YELLOW}Verification for Phase {args.phase} will be registered when Phase {args.phase} is implemented.{RESET}")
+        sys.exit(2)
 
     if args.wait > 0:
         print(f"Polling services for up to {args.wait} seconds...")

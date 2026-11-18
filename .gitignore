@@ -46,3 +46,7 @@ models/*.bin
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local interactive documentation HTML guides
+ARCHITECTURE_GUIDE.html
+PROJECT_BLUEPRINT.html
