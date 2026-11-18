@@ -370,15 +370,107 @@ def run_phase2_checks() -> bool:
     return False
 
 
+def run_phase3_checks() -> bool:
+    """Runs Phase 3 Test Gate: pytest + mypy --strict + live Persian SSE completion."""
+    print(f"\n{BOLD}{CYAN}================================================================={RESET}")
+    print(f"{BOLD}{CYAN}🏛️  Symphonic Orchestrator - Phase 3 LLM & OpenAI Gateway Gate{RESET}")
+    print(f"{BOLD}{CYAN}================================================================={RESET}\n")
+
+    checks = [
+        (
+            "[1/3] Running All Unit Tests (pytest)...",
+            ["docker", "exec", "symphonic-orchestrator", "pytest", "-v"],
+        ),
+        (
+            "[2/3] Running Strict Type Check (mypy --strict)...",
+            [
+                "docker",
+                "exec",
+                "symphonic-orchestrator",
+                "mypy",
+                "--strict",
+                "src/domain",
+                "src/ports",
+                "src/config",
+                "src/adapters/llm",
+                "src/presentation",
+                "src/main.py",
+            ],
+        ),
+    ]
+
+    all_passed = True
+    for label, cmd in checks:
+        print(f"{BOLD}{label}{RESET}")
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        print(res.stdout.rstrip())
+        print()
+        if res.returncode != 0:
+            all_passed = False
+
+    print(f"{BOLD}[3/3] Running Live Persian SSE Test against http://localhost:8000/v1/chat/completions...{RESET}")
+    try:
+        payload = {
+            "model": "symphonic-qwen2.5-coder-7b",
+            "messages": [
+                {
+                    "role": "user",
+                    "content": "یک تابع کوتاه در Go بنویس که دو عدد صحیح را جمع کند.",
+                }
+            ],
+            "temperature": 0.2,
+            "max_tokens": 120,
+            "stream": True,
+        }
+        req = urllib.request.Request(
+            "http://localhost:8000/v1/chat/completions",
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        chunks: List[str] = []
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            transpiled = resp.headers.get("X-Symphonic-Transpiled")
+            spec = resp.headers.get("X-Symphonic-Transpiled-Spec", "")
+            prompt_tokens = int(resp.headers.get("X-Symphonic-Prompt-Tokens", "0"))
+            for raw in resp:
+                line = raw.decode("utf-8").strip()
+                if line.startswith("data: ") and line != "data: [DONE]":
+                    data = json.loads(line[6:])
+                    delta = data["choices"][0]["delta"].get("content")
+                    if delta:
+                        chunks.append(delta)
+
+        live_ok = transpiled == "true" and prompt_tokens > 0 and len(chunks) > 0
+        print(f"  • X-Symphonic-Transpiled:    {transpiled}")
+        print(f"  • X-Symphonic-Transpiled-Spec: {spec}")
+        print(f"  • X-Symphonic-Prompt-Tokens: {prompt_tokens}")
+        print(f"  • Streamed SSE Chunks:       {len(chunks)} chunks")
+        if not live_ok:
+            all_passed = False
+    except Exception as exc:
+        print(f"  {RED}Live SSE test failed: {exc}{RESET}")
+        all_passed = False
+
+    print()
+    print(f"{BOLD}================================================================={RESET}")
+    if all_passed:
+        print(f"{BOLD}{GREEN}✅ PHASE 3 LLM & OPENAI GATEWAY: ALL CHECKS PASSED!{RESET}")
+        return True
+    print(f"{BOLD}{RED}❌ PHASE 3 FAILED: Review output above.{RESET}")
+    return False
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Symphonic Phase Verification Runner")
-    parser.add_argument("--phase", type=int, default=1, help="Phase number to verify (implemented: 1, 2)")
+    parser.add_argument("--phase", type=int, default=1, help="Phase number to verify (implemented: 1, 2, 3)")
     parser.add_argument("--wait", type=int, default=0, help="Wait N seconds for services to become ready")
     parser.add_argument("--interval", type=int, default=5, help="Polling interval when waiting")
     args = parser.parse_args()
 
     if args.phase == 2:
         sys.exit(0 if run_phase2_checks() else 1)
+    if args.phase == 3:
+        sys.exit(0 if run_phase3_checks() else 1)
 
     if args.phase != 1:
         print(f"{YELLOW}Verification for Phase {args.phase} will be registered when Phase {args.phase} is implemented.{RESET}")

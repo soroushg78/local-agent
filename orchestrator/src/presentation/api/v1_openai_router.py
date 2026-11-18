@@ -1,0 +1,177 @@
+"""OpenAI-compatible API router (/v1/chat/completions and /v1/models) for Roo Code."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+import time
+import uuid
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+
+from src.config.container import AppContainer
+from src.domain.entities.chat_message import ChatMessage, MessageRole
+from src.domain.exceptions.domain_exceptions import TranspilationError
+from src.ports.outbound.llm_provider_port import LLMGenerationConfig
+from src.presentation.schemas.openai_DTOs import (
+    ChatCompletionChoice,
+    ChatCompletionChoiceMessage,
+    ChatCompletionChunk,
+    ChatCompletionChunkChoice,
+    ChatCompletionChunkDelta,
+    ChatCompletionRequest,
+    ChatCompletionResponse,
+    ChatCompletionUsage,
+    ModelCard,
+    ModelListResponse,
+)
+
+router = APIRouter(prefix="/v1", tags=["OpenAI Compatible API"])
+
+_PERSIAN_REPLY_DIRECTIVE = (
+    "\n\n[Language Instruction: Reason on this English specification, keep all code "
+    "and identifiers in English, and write your explanatory text in Persian.]"
+)
+
+
+def _get_container(request: Request) -> AppContainer:
+    container: AppContainer = request.app.state.container
+    return container
+
+
+def _to_ascii_header(value: str, limit: int = 200) -> str:
+    single_line = " ".join(value.split())
+    ascii_only = single_line.encode("ascii", errors="ignore").decode("ascii")
+    return ascii_only[:limit]
+
+
+async def _prepare_messages(
+    req: ChatCompletionRequest,
+    container: AppContainer,
+) -> tuple[list[ChatMessage], bool, str]:
+    domain_msgs = [
+        ChatMessage(role=MessageRole(m.role), content=m.text_content(), name=m.name)
+        for m in req.messages
+    ]
+    last_user_idx = next(
+        (i for i in range(len(domain_msgs) - 1, -1, -1) if domain_msgs[i].role == MessageRole.USER),
+        None,
+    )
+    if last_user_idx is None:
+        return domain_msgs, False, ""
+
+    user_msg = domain_msgs[last_user_idx]
+    if not user_msg.contains_persian():
+        return domain_msgs, False, ""
+
+    try:
+        result = await container.prompt_transpiler.transpile(user_msg.content)
+    except TranspilationError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    if result.was_translated:
+        domain_msgs[last_user_idx] = user_msg.with_content(
+            f"{result.english_spec}{_PERSIAN_REPLY_DIRECTIVE}"
+        )
+    return domain_msgs, result.was_translated, result.english_spec
+
+
+def _build_gen_config(req: ChatCompletionRequest, container: AppContainer) -> LLMGenerationConfig:
+    stops: tuple[str, ...] = ()
+    if isinstance(req.stop, str):
+        stops = (req.stop,)
+    elif isinstance(req.stop, list):
+        stops = tuple(req.stop)
+    max_tokens = req.max_tokens or container.token_budget.output_reserve
+    return LLMGenerationConfig(
+        temperature=req.temperature,
+        max_tokens=max_tokens,
+        stop_sequences=stops,
+    )
+
+
+@router.get("/models", response_model=ModelListResponse)
+async def list_models(request: Request) -> ModelListResponse:
+    """Returns the served local model metadata in OpenAI /v1/models format."""
+    container = _get_container(request)
+    return ModelListResponse(data=[ModelCard(id=container.settings.served_model_name)])
+
+
+@router.post("/chat/completions", response_model=None)
+async def chat_completions(
+    payload: ChatCompletionRequest,
+    request: Request,
+) -> StreamingResponse | JSONResponse:
+    """OpenAI-compatible chat completion endpoint with Persian transpilation & SSE."""
+    container = _get_container(request)
+    domain_msgs, was_transpiled, english_spec = await _prepare_messages(payload, container)
+    prompt_tokens = await container.tokenizer.count_messages_tokens(domain_msgs)
+    gen_config = _build_gen_config(payload, container)
+    model_id = payload.model or container.settings.served_model_name
+
+    headers = {
+        "X-Symphonic-Transpiled": "true" if was_transpiled else "false",
+        "X-Symphonic-Prompt-Tokens": str(prompt_tokens),
+    }
+    if was_transpiled and english_spec:
+        headers["X-Symphonic-Transpiled-Spec"] = _to_ascii_header(english_spec)
+
+    if payload.stream:
+        return StreamingResponse(
+            _stream_sse_response(container, domain_msgs, gen_config, model_id),
+            media_type="text/event-stream",
+            headers=headers,
+        )
+
+    reply_text = await container.llm_provider.complete(domain_msgs, config=gen_config)
+    completion_tokens = await container.tokenizer.count_tokens(reply_text)
+    response_body = ChatCompletionResponse(
+        model=model_id,
+        choices=[ChatCompletionChoice(message=ChatCompletionChoiceMessage(content=reply_text))],
+        usage=ChatCompletionUsage(
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=prompt_tokens + completion_tokens,
+        ),
+    )
+    return JSONResponse(content=response_body.model_dump(), headers=headers)
+
+
+async def _stream_sse_response(
+    container: AppContainer,
+    messages: list[ChatMessage],
+    config: LLMGenerationConfig,
+    model_id: str,
+) -> AsyncIterator[str]:
+    completion_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
+    created = int(time.time())
+
+    first_chunk = ChatCompletionChunk(
+        id=completion_id,
+        created=created,
+        model=model_id,
+        choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(role="assistant"))],
+    )
+    yield f"data: {first_chunk.model_dump_json(exclude_none=True)}\n\n"
+
+    async for token_delta in container.llm_provider.stream_chat(messages, config=config):
+        chunk = ChatCompletionChunk(
+            id=completion_id,
+            created=created,
+            model=model_id,
+            choices=[
+                ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(content=token_delta))
+            ],
+        )
+        yield f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
+
+    end_chunk = ChatCompletionChunk(
+        id=completion_id,
+        created=created,
+        model=model_id,
+        choices=[
+            ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(), finish_reason="stop")
+        ],
+    )
+    yield f"data: {end_chunk.model_dump_json(exclude_none=True)}\n\n"
+    yield "data: [DONE]\n\n"
