@@ -1044,9 +1044,183 @@ def run_phase7_checks() -> bool:
     return False
 
 
+def run_phase8_checks() -> bool:
+    """Runs Phase 8 Test Gate: Two-Stage Knowledge Pipeline (Qdrant + Infinity + HybridRagRetrievalStage)."""
+    print(f"\n{BOLD}{CYAN}================================================================={RESET}")
+    print(f"{BOLD}{CYAN}🏛️  Symphonic Orchestrator - Phase 8 Two-Stage RAG Pipeline Gate{RESET}")
+    print(f"{BOLD}{CYAN}================================================================={RESET}\n")
+
+    all_passed = True
+
+    # 1. Unit & Stage tests via pytest
+    print(f"{BOLD}[1/4] Running Phase 8 Unit & Stage Tests (pytest)...{RESET}")
+    rc, out = _exec_check(
+        [
+            "docker",
+            "exec",
+            "symphonic-orchestrator",
+            "pytest",
+            "-v",
+            "tests/adapters/test_phase8_vector_and_embedding.py",
+            "tests/application/test_phase8_rag.py",
+        ],
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-v",
+            "-c",
+            "orchestrator/pyproject.toml",
+            "orchestrator/tests/adapters/test_phase8_vector_and_embedding.py",
+            "orchestrator/tests/application/test_phase8_rag.py",
+        ],
+    )
+    print(out.rstrip())
+    print()
+    if rc != 0:
+        all_passed = False
+
+    # 2. Strict type checking via mypy
+    print(f"{BOLD}[2/4] Running Strict Type Check (mypy --strict)...{RESET}")
+    rc, out = _exec_check(
+        [
+            "docker",
+            "exec",
+            "symphonic-orchestrator",
+            "mypy",
+            "--strict",
+            "src/adapters/parser/markdown_chunker.py",
+            "src/adapters/vector/qdrant_adapter.py",
+            "src/adapters/embedding/infinity_adapter.py",
+            "src/application/services/doc_ingestion_service.py",
+            "src/application/stages/s7_hybrid_rag_retriever.py",
+            "tests/adapters/test_phase8_vector_and_embedding.py",
+            "tests/application/test_phase8_rag.py",
+        ],
+        [
+            sys.executable,
+            "-m",
+            "mypy",
+            "--strict",
+            "--config-file",
+            "orchestrator/pyproject.toml",
+            "orchestrator/src/adapters/parser/markdown_chunker.py",
+            "orchestrator/src/adapters/vector/qdrant_adapter.py",
+            "orchestrator/src/adapters/embedding/infinity_adapter.py",
+            "orchestrator/src/application/services/doc_ingestion_service.py",
+            "orchestrator/src/application/stages/s7_hybrid_rag_retriever.py",
+            "orchestrator/tests/adapters/test_phase8_vector_and_embedding.py",
+            "orchestrator/tests/application/test_phase8_rag.py",
+        ],
+    )
+    print(out.rstrip())
+    print()
+    if rc != 0:
+        all_passed = False
+
+    # 3. Check line counts of Phase 8 files (<= 200 lines guard)
+    print(f"{BOLD}[3/4] Verifying Strict SRP File Line Limits (<= 200 lines)...{RESET}")
+    phase8_files = [
+        "orchestrator/src/adapters/parser/markdown_chunker.py",
+        "orchestrator/src/adapters/vector/qdrant_adapter.py",
+        "orchestrator/src/adapters/embedding/infinity_adapter.py",
+        "orchestrator/src/application/services/doc_ingestion_service.py",
+        "orchestrator/src/application/stages/s7_hybrid_rag_retriever.py",
+        "scripts/ingest_docs.py",
+        "orchestrator/tests/adapters/test_phase8_vector_and_embedding.py",
+        "orchestrator/tests/application/test_phase8_rag.py",
+    ]
+    srp_ok = True
+    for file_path in phase8_files:
+        full_path = os.path.abspath(file_path)
+        if not os.path.exists(full_path):
+            print(f"  {RED}Missing file: {file_path}{RESET}")
+            srp_ok = False
+            continue
+        with open(full_path, "r", encoding="utf-8") as f:
+            lines = len(f.readlines())
+        status = f"{GREEN}PASS{RESET}" if lines <= 200 else f"{RED}FAIL (>200){RESET}"
+        print(f"  • {file_path:<64} -> {lines:>3} lines [{status}]")
+        if lines > 200:
+            srp_ok = False
+    print()
+    if not srp_ok:
+        all_passed = False
+
+    # 4. End-to-end Ingestion & Two-Stage RAG Pipeline check
+    print(f"{BOLD}[4/4] Verifying End-to-End Document Ingestion & Two-Stage RAG Retrieval...{RESET}")
+    try:
+        sys.path.insert(0, os.path.abspath("orchestrator"))
+        import asyncio
+        from src.adapters.embedding.infinity_adapter import InfinityAdapter
+        from src.adapters.parser.markdown_chunker import MarkdownChunker
+        from src.adapters.vector.qdrant_adapter import QdrantAdapter
+        from src.application.context.pipeline_context import PipelineContext
+        from src.application.services.doc_ingestion_service import DocIngestionService
+        from src.application.stages.s7_hybrid_rag_retriever import HybridRagRetrievalStage
+        from src.domain.value_objects.intent_type import TechStack
+
+        async def _test_p8_e2e() -> bool:
+            chunker = MarkdownChunker()
+            infinity = InfinityAdapter(in_memory=True)
+            qdrant = QdrantAdapter(in_memory=True)
+            service = DocIngestionService(chunker, infinity, qdrant)
+
+            ingested = await service.ingest_directory("docs_corpus")
+            if ingested < 4:
+                print(f"    Expected at least 4 indexed doc chunks, got {ingested}")
+                return False
+
+            stage = HybridRagRetrievalStage(
+                vector_store=qdrant,
+                embedding_provider=infinity,
+                reranker_provider=infinity,
+                candidate_limit=15,
+                top_k=3,
+                min_score=0.75,
+            )
+
+            # Query Go worker pool
+            ctx_go = PipelineContext.create_initial("p8-e2e", "How to implement worker pool with goroutines and channels in Go")
+            ctx_go.transpiled_prompt = "Worker Pool Pattern in Go goroutines"
+            ctx_go.active_stacks = [TechStack.GOLANG]
+
+            ctx_go = await stage.execute(ctx_go)
+            if not ctx_go.rag_chunks:
+                print("    Failed: No RAG chunks retrieved for Go query")
+                return False
+
+            top_chunk = ctx_go.rag_chunks[0]
+            if top_chunk.stack != TechStack.GOLANG:
+                print(f"    Expected GOLANG stack, got {top_chunk.stack}")
+                return False
+
+            if not top_chunk.passes_threshold(0.75):
+                print(f"    Expected top chunk score >= 0.75, got {top_chunk.rerank_score}")
+                return False
+
+            return True
+
+        e2e_ok = asyncio.run(_test_p8_e2e())
+        print(f"  • E2E Ingestion & Hybrid RAG Retrieval (score >= 0.75) -> [{'PASS' if e2e_ok else 'FAIL'}]")
+        if not e2e_ok:
+            all_passed = False
+    except Exception as exc:
+        print(f"  {RED}Phase 8 E2E verification failed: {exc}{RESET}")
+        all_passed = False
+
+    print()
+    print(f"{BOLD}================================================================={RESET}")
+    if all_passed:
+        print(f"{BOLD}{GREEN}✅ PHASE 8 TWO-STAGE RAG PIPELINE: ALL CHECKS PASSED!{RESET}")
+        return True
+    print(f"{BOLD}{RED}❌ PHASE 8 FAILED: Review output above.{RESET}")
+    return False
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Symphonic Phase Verification Runner")
-    parser.add_argument("--phase", type=int, default=1, help="Phase number to verify (implemented: 1, 2, 3, 4, 5, 6, 7)")
+    parser.add_argument("--phase", type=int, default=1, help="Phase number to verify (implemented: 1, 2, 3, 4, 5, 6, 7, 8)")
     parser.add_argument("--wait", type=int, default=0, help="Wait N seconds for services to become ready")
     parser.add_argument("--interval", type=int, default=5, help="Polling interval when waiting")
     args = parser.parse_args()
@@ -1063,6 +1237,8 @@ def main() -> None:
         sys.exit(0 if run_phase6_checks() else 1)
     if args.phase == 7:
         sys.exit(0 if run_phase7_checks() else 1)
+    if args.phase == 8:
+        sys.exit(0 if run_phase8_checks() else 1)
 
     if args.phase != 1:
         print(f"{YELLOW}Verification for Phase {args.phase} will be registered when Phase {args.phase} is implemented.{RESET}")

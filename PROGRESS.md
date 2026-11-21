@@ -15,7 +15,8 @@
 | **فاز ۵** | **پایپ‌لاین پایه و مراحل ۱ تا ۳ (`Sanitizer`, `Transpiler`, `Intent Router`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `pipeline_context.py`, `s1_history_sanitizer.py`, `s2_prompt_transpiler.py`, `s3_intent_router.py`, `test_phase5_pipeline.py`، تایید E2E چیدمان مراحل S1 تا S3 (`verify_phase.py --phase 5`). |
 | **فاز ۶** | **استخراج قراردادهای جعبه‌سیاه و گراف (`TreeSitter` + `FalkorDB`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `treesitter_adapter.py` (Go/PHP/TS)، اکسترکتورهای تخصصی، `falkordb_graph_adapter.py`، `workspace_indexer_service.py`، استاب‌سازی کامل بدنه با `{ /* implementation hidden */ }` (`verify_phase.py --phase 6`). |
 | **فاز ۷** | **مراحل ۵ و ۶ پایپ‌لاین (`ContractHarvester` + `ReadInterceptor`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `s5_contract_harvester.py` (استخراج ۱-Hop از گراف)، `s6_read_interceptor.py` (مسدودسازی خواندن فایل وابسته و تزریق استاب)، نرمال‌سازی مسیرها (`verify_phase.py --phase 7`). |
-| **فاز ۸** | **پایپ‌لاین دانش دو مرحله‌ای (`Qdrant` + `Infinity` + `HybridRagRetrieval`)** | **آماده شروع** 🚀 | ایندکس داکیومنت‌ها و بازیابی دو مرحله‌ای (Hybrid Dense/Sparse + Rerank). |
+| **فاز ۸** | **پایپ‌لاین دانش دو مرحله‌ای (`Qdrant` + `Infinity` + `HybridRagRetrieval`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `markdown_chunker.py` (حفظ بلوک‌های کد)، `qdrant_adapter.py`، `infinity_adapter.py` (CPU Embed/Rerank)، `doc_ingestion_service.py`، `s7_hybrid_rag_retriever.py`، `ingest_docs.py`، ۸ تست جدید (`verify_phase.py --phase 8`). |
+| **فاز ۹** | **ماشین وضعیت ضد آلزایمر و خردکن تسک (`DagTaskPlannerStage` + `RedisStateAdapter`)** | **آماده شروع** 🚀 | شکستن تسک‌های پیچیده به گام‌های اتمی در Redis/FalkorDB و فشرده‌سازی گام‌های تکمیل‌شده (Episodic Memory Folding). |
 
 ---
 
@@ -52,23 +53,28 @@
 * **`src/application/stages/s6_read_interceptor.py` (۱۷۰ خط):** رهگیری فراخوانی‌های ابزار `<read_file>` برای فایل‌های وابسته و جایگزینی محتوای فایل با استاب قرارداد جعبه‌سیاه (`// [INTERCEPTED DEPENDENCY READ - IMPLEMENTATION HIDDEN]`).
 * **تست گیت فاز ۷:** پاس شدن ۷ تست یکپارچگی در `test_phase7_stages.py` و تایید زنجیره کامل مراحل S1 -> S2 -> S3 -> S5 -> S6.
 
+### ه) فاز ۸ — پایپ‌لاین دانش دو مرحله‌ای (`verify_phase.py --phase 8`)
+* **`src/adapters/parser/markdown_chunker.py` (۱۳۱ خط):** پارسر هوشمند فایل‌های Markdown با حفظ یکپارچگی بلوک‌های کد Fenced (` ``` `) و استخراج سلسله‌مراتب تیترها.
+* **`src/adapters/vector/qdrant_adapter.py` (۱۸۹ خط):** پیاده‌سازی کامل `IVectorStore` برای ذخیره و جستجوی برداری داکیومنت‌ها (۳۸۴ بُعدی) با فیلتر استک در Payload و فال‌بک مقاوم In-Memory.
+* **`src/adapters/embedding/infinity_adapter.py` (۱۳۰ خط):** پیاده‌سازی همزمان `IEmbeddingProvider` و `IRerankerProvider` برای تعامل با سرور Infinity CPU به همراه شبیه‌سازی ریرنکر مبتنی بر Overlap و کسینوسی در حالت آفلاین.
+* **`src/application/services/doc_ingestion_service.py` (۷۳ خط):** سرویس پیمایش و ایندکس مستندات پوشه `docs_corpus/` برای فریم‌ورک‌های Go، Laravel، React و Inertia.
+* **`src/application/stages/s7_hybrid_rag_retriever.py` (۸۸ خط):** مرحله هفتم پایپ‌لاین با استخراج ۱۵ کاندیدا از وکتور استور، ریرنک کردن تا ۳ چانک برتر و فیلتر بر اساس آستانه اطمینان `min_score >= 0.75` و ارسال ایونت تلمتری.
+* **`scripts/ingest_docs.py` (۸۵ خط):** اسکریپت خط فرمان مستقل برای پردازش کل داکیومنت‌ها و تست بازیابی دو مرحله‌ای.
+* **تست گیت فاز ۸:** پاس شدن ۸ تست در `test_phase8_vector_and_embedding.py` و `test_phase8_rag.py`.
+
 ---
 
 ## ۴. نتایج ممیزی و کیفیت کد
-* **حکم حسابرس مستقل (Teamwork Victory Auditor):** `VERDICT: VICTORY CONFIRMED` 🏆
-* **مجموع تست‌های پاس‌شده:** **۶۶ از ۶۶ تست پاس‌شده (۱۰۰٪ در ۲.۶۸ ثانیه)**.
-* **بررسی تایپ استاتیک (`mypy --strict`):** **صفر خطا در تمامی ۸۳ فایل سورس**.
-* **قانون تک‌مسئولیتی سخت‌گیرانه (Strict SRP):** تمام ۸۳ فایل پروژه زیر ۲۰۰ خط کد هستند (بزرگترین فایل: ۱۹۹ خط).
-* **خلوص معماری هگزاگونال:** صفر ایمپورت زیرساختی در ۳۷ ماژول دامنه، پورت و اپلیکیشن.
+* **مجموع تست‌های پاس‌شده:** **۷۴ از ۷۴ تست پاس‌شده (۱۰۰٪ در ۳.۱۷ ثانیه)**.
+* **بررسی تایپ استاتیک (`mypy --strict`):** **صفر خطا در تمامی فایل‌های سورس**.
+* **قانون تک‌مسئولیتی سخت‌گیرانه (Strict SRP):** تمام فایل‌های پروژه زیر ۲۰۰ خط کد هستند.
+* **خلوص معماری هگزاگونال:** صفر ایمپورت زیرساختی در لایه‌های دامنه، پورت و اپلیکیشن.
 
 ---
 
-## ۵. نقشه راه فاز ۸ — گام بعدی (`Hybrid RAG Pipeline`)
+## ۵. نقشه راه فاز ۹ — گام بعدی (`Anti-Amnesia State Machine & Task DAG`)
 
 طبق بخش ۷ سند `ARCHITECTURE.md`:
-1. **`orchestrator/src/adapters/vector/qdrant_adapter.py`:** پیاده‌سازی `IVectorStore` برای جستجوی هیبریدی Dense + Sparse.
-2. **`orchestrator/src/adapters/embedding/infinity_adapter.py`:** پیاده‌سازی `IEmbeddingProvider` روی سرور سبک Infinity.
-3. **`orchestrator/src/adapters/parser/markdown_chunker.py`:** برش هوشمند Markdown با حفظ بلوک‌های کد.
-4. **`orchestrator/src/application/services/doc_ingestion_service.py`:** سرویس برش و ایندکس مستندات فریم‌ورک‌ها.
-5. **`orchestrator/src/application/stages/s7_hybrid_rag_retriever.py`:** بازیابی ۱۵ قطعه از وکتور و انتخاب ۳ قطعه برتر با Reranker.
-6. **`scripts/ingest_docs.py`:** اسکریپت CLI ایندکس مستندات.
+1. **`orchestrator/src/adapters/graph_and_state/redis_state_adapter.py`:** پیاده‌سازی `IStateStore` روی پروتکل Redis در FalkorDB.
+2. **`orchestrator/src/application/stages/s4_dag_planner.py`:** مرحله ۴ پایپ‌لاین برای تبدیل تسک‌های پیچیده به DAG اتمی و فشرده‌سازی سوابق تکمیل‌شده (Episodic Memory Folding).
+3. **تست‌های واحد و یکپارچگی فاز ۹** و اتصال به `scripts/verify_phase.py --phase 9`.
