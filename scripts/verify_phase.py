@@ -1218,9 +1218,186 @@ def run_phase8_checks() -> bool:
     return False
 
 
+def run_phase9_checks() -> bool:
+    """Runs Phase 9 Test Gate: Anti-Amnesia State Machine & Task DAG (RedisStateAdapter + DagTaskPlannerStage)."""
+    print(f"\n{BOLD}{CYAN}================================================================={RESET}")
+    print(f"{BOLD}{CYAN}🏛️  Symphonic Orchestrator - Phase 9 Task DAG & Episodic State Gate{RESET}")
+    print(f"{BOLD}{CYAN}================================================================={RESET}\n")
+
+    all_passed = True
+
+    # 1. Unit & Stage tests via pytest
+    print(f"{BOLD}[1/4] Running Phase 9 Unit & Stage Tests (pytest)...{RESET}")
+    rc, out = _exec_check(
+        [
+            "docker",
+            "exec",
+            "symphonic-orchestrator",
+            "pytest",
+            "-v",
+            "tests/adapters/test_phase9_redis_state.py",
+            "tests/application/test_phase9_dag_planner.py",
+        ],
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-v",
+            "-c",
+            "orchestrator/pyproject.toml",
+            "orchestrator/tests/adapters/test_phase9_redis_state.py",
+            "orchestrator/tests/application/test_phase9_dag_planner.py",
+        ],
+    )
+    print(out.rstrip())
+    print()
+    if rc != 0:
+        all_passed = False
+
+    # 2. Strict type checking via mypy
+    print(f"{BOLD}[2/4] Running Strict Type Check (mypy --strict)...{RESET}")
+    rc, out = _exec_check(
+        [
+            "docker",
+            "exec",
+            "symphonic-orchestrator",
+            "mypy",
+            "--strict",
+            "src/adapters/graph_and_state/redis_state_adapter.py",
+            "src/application/stages/s4_dag_planner.py",
+            "tests/adapters/test_phase9_redis_state.py",
+            "tests/application/test_phase9_dag_planner.py",
+        ],
+        [
+            sys.executable,
+            "-m",
+            "mypy",
+            "--strict",
+            "--config-file",
+            "orchestrator/pyproject.toml",
+            "orchestrator/src/adapters/graph_and_state/redis_state_adapter.py",
+            "orchestrator/src/application/stages/s4_dag_planner.py",
+            "orchestrator/tests/adapters/test_phase9_redis_state.py",
+            "orchestrator/tests/application/test_phase9_dag_planner.py",
+        ],
+    )
+    print(out.rstrip())
+    print()
+    if rc != 0:
+        all_passed = False
+
+    # 3. Check line counts of Phase 9 files (<= 200 lines guard)
+    print(f"{BOLD}[3/4] Verifying Strict SRP File Line Limits (<= 200 lines)...{RESET}")
+    phase9_files = [
+        "orchestrator/src/adapters/graph_and_state/redis_state_adapter.py",
+        "orchestrator/src/application/stages/s4_dag_planner.py",
+        "orchestrator/tests/adapters/test_phase9_redis_state.py",
+        "orchestrator/tests/application/test_phase9_dag_planner.py",
+    ]
+    srp_ok = True
+    for file_path in phase9_files:
+        full_path = os.path.abspath(file_path)
+        if not os.path.exists(full_path):
+            print(f"  {RED}Missing file: {file_path}{RESET}")
+            srp_ok = False
+            continue
+        with open(full_path, "r", encoding="utf-8") as f:
+            lines = len(f.readlines())
+        status = f"{GREEN}PASS{RESET}" if lines <= 200 else f"{RED}FAIL (>200){RESET}"
+        print(f"  • {file_path:<66} -> {lines:>3} lines [{status}]")
+        if lines > 200:
+            srp_ok = False
+    print()
+    if not srp_ok:
+        all_passed = False
+
+    # 4. End-to-end task breakdown and episodic memory folding check
+    print(f"{BOLD}[4/4] Verifying Multi-Step Task Planning & Episodic Memory Folding...{RESET}")
+    try:
+        sys.path.insert(0, os.path.abspath("orchestrator"))
+        import asyncio
+        from src.adapters.graph_and_state.redis_state_adapter import RedisStateAdapter
+        from src.application.context.pipeline_context import PipelineContext
+        from src.application.stages.s4_dag_planner import FOLDED_MARKER, DagTaskPlannerStage
+        from src.domain.entities.chat_message import ChatMessage, MessageRole
+        from src.domain.entities.task_node import TaskStatus
+        from src.domain.value_objects.intent_type import IntentType
+
+        async def _test_p9_e2e() -> bool:
+            store = RedisStateAdapter(in_memory=True)
+            stage = DagTaskPlannerStage(store)
+
+            # Turn 1: Send multi-step task
+            multi_step = "1. Setup DB connection\n2. Implement User repository\n3. Write unit tests"
+            ctx1 = PipelineContext.create_initial("p9_e2e_session", multi_step)
+            ctx1.set_intent(IntentType.COMPLEX_DAG)
+            ctx1.target_files = ["db.go", "repo.go"]
+
+            ctx1 = await stage.execute(ctx1)
+            if not ctx1.task_plan or len(ctx1.task_plan.steps) != 3:
+                print("    Failed: TaskPlan not decomposed into 3 steps")
+                return False
+
+            if ctx1.task_plan.steps[0].status != TaskStatus.IN_PROGRESS:
+                print("    Failed: Step 1 not IN_PROGRESS")
+                return False
+
+            # Turn 2: Simulate Step 1 completion via Tool feedback
+            tool_res = ChatMessage(
+                role=MessageRole.TOOL,
+                content='<read_file_result path="db.go">\nfunc ConnectDB() {}\n</read_file_result>',
+            )
+            next_user = ChatMessage(role=MessageRole.USER, content="Continue to Step 2")
+            ctx2 = PipelineContext.create_initial("p9_e2e_session", "Continue to Step 2", messages=[tool_res, next_user])
+            ctx2.set_intent(IntentType.TOOL_FEEDBACK)
+            ctx2.target_files = ["db.go"]
+
+            ctx2 = await stage.execute(ctx2)
+            if not ctx2.task_plan:
+                print("    Failed: TaskPlan not retained in Turn 2")
+                return False
+
+            step1 = ctx2.task_plan.steps[0]
+            step2 = ctx2.task_plan.steps[1]
+            if step1.status != TaskStatus.COMPLETED or step1.episodic_summary is None:
+                print("    Failed: Step 1 not marked COMPLETED with EpisodicSummary")
+                return False
+
+            if step2.status != TaskStatus.IN_PROGRESS:
+                print("    Failed: Step 2 not transitioned to IN_PROGRESS")
+                return False
+
+            # Check that Step 1 tool messages were folded in conversation history
+            if not any(FOLDED_MARKER in m.content for m in ctx2.messages):
+                print("    Failed: Step 1 tool output was not folded into episodic marker")
+                return False
+
+            if any("<read_file_result" in m.content for m in ctx2.messages):
+                print("    Failed: Raw tool message still present in folded history")
+                return False
+
+            return True
+
+        e2e_ok = asyncio.run(_test_p9_e2e())
+        print(f"  • E2E Multi-Step Plan & Step 1 History Folding -> [{'PASS' if e2e_ok else 'FAIL'}]")
+        if not e2e_ok:
+            all_passed = False
+    except Exception as exc:
+        print(f"  {RED}Phase 9 E2E verification failed: {exc}{RESET}")
+        all_passed = False
+
+    print()
+    print(f"{BOLD}================================================================={RESET}")
+    if all_passed:
+        print(f"{BOLD}{GREEN}✅ PHASE 9 TASK DAG & EPISODIC STATE: ALL CHECKS PASSED!{RESET}")
+        return True
+    print(f"{BOLD}{RED}❌ PHASE 9 FAILED: Review output above.{RESET}")
+    return False
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Symphonic Phase Verification Runner")
-    parser.add_argument("--phase", type=int, default=1, help="Phase number to verify (implemented: 1, 2, 3, 4, 5, 6, 7, 8)")
+    parser.add_argument("--phase", type=int, default=1, help="Phase number to verify (implemented: 1, 2, 3, 4, 5, 6, 7, 8, 9)")
     parser.add_argument("--wait", type=int, default=0, help="Wait N seconds for services to become ready")
     parser.add_argument("--interval", type=int, default=5, help="Polling interval when waiting")
     args = parser.parse_args()
@@ -1239,6 +1416,8 @@ def main() -> None:
         sys.exit(0 if run_phase7_checks() else 1)
     if args.phase == 8:
         sys.exit(0 if run_phase8_checks() else 1)
+    if args.phase == 9:
+        sys.exit(0 if run_phase9_checks() else 1)
 
     if args.phase != 1:
         print(f"{YELLOW}Verification for Phase {args.phase} will be registered when Phase {args.phase} is implemented.{RESET}")

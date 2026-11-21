@@ -16,7 +16,8 @@
 | **فاز ۶** | **استخراج قراردادهای جعبه‌سیاه و گراف (`TreeSitter` + `FalkorDB`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `treesitter_adapter.py` (Go/PHP/TS)، اکسترکتورهای تخصصی، `falkordb_graph_adapter.py`، `workspace_indexer_service.py`، استاب‌سازی کامل بدنه با `{ /* implementation hidden */ }` (`verify_phase.py --phase 6`). |
 | **فاز ۷** | **مراحل ۵ و ۶ پایپ‌لاین (`ContractHarvester` + `ReadInterceptor`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `s5_contract_harvester.py` (استخراج ۱-Hop از گراف)، `s6_read_interceptor.py` (مسدودسازی خواندن فایل وابسته و تزریق استاب)، نرمال‌سازی مسیرها (`verify_phase.py --phase 7`). |
 | **فاز ۸** | **پایپ‌لاین دانش دو مرحله‌ای (`Qdrant` + `Infinity` + `HybridRagRetrieval`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `markdown_chunker.py` (حفظ بلوک‌های کد)، `qdrant_adapter.py`، `infinity_adapter.py` (CPU Embed/Rerank)، `doc_ingestion_service.py`، `s7_hybrid_rag_retriever.py`، `ingest_docs.py`، ۸ تست جدید (`verify_phase.py --phase 8`). |
-| **فاز ۹** | **ماشین وضعیت ضد آلزایمر و خردکن تسک (`DagTaskPlannerStage` + `RedisStateAdapter`)** | **آماده شروع** 🚀 | شکستن تسک‌های پیچیده به گام‌های اتمی در Redis/FalkorDB و فشرده‌سازی گام‌های تکمیل‌شده (Episodic Memory Folding). |
+| **فاز ۹** | **ماشین وضعیت ضد آلزایمر و خردکن تسک (`DagTaskPlannerStage` + `RedisStateAdapter`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `redis_state_adapter.py` (پروتکل Redis در FalkorDB با فال‌بک In-Memory)، `s4_dag_planner.py` (خردکردن تسک به گام‌های DAG و فشرده‌سازی اپیزودیک تاریخچه)، ۶ تست پاس‌شده (`verify_phase.py --phase 9`). |
+| **فاز ۱۰** | **نگهبان ضد لوپ (`CircuitBreakerGuardStage`) و کامپایلر کانتکست (`KvAlignedPromptCompiler`)** | **آماده شروع** 🚀 | پیاده‌سازی مراحل ۸ و ۹ پایپ‌لاین برای شکستن لوپ‌های تکرار و چیدمان دترمینستیک بلوک‌ها برای کش VRAM با شمارش دقیق توکن. |
 
 ---
 
@@ -62,19 +63,24 @@
 * **`scripts/ingest_docs.py` (۸۵ خط):** اسکریپت خط فرمان مستقل برای پردازش کل داکیومنت‌ها و تست بازیابی دو مرحله‌ای.
 * **تست گیت فاز ۸:** پاس شدن ۸ تست در `test_phase8_vector_and_embedding.py` و `test_phase8_rag.py`.
 
+### و) فاز ۹ — ماشین وضعیت ضد آلزایمر و خردکن تسک (`verify_phase.py --phase 9`)
+* **`src/adapters/graph_and_state/redis_state_adapter.py` (۱۶۲ خط):** پیاده‌سازی کامل `IStateStore` روی پروتکل Redis در FalkorDB برای ذخیره اتمیک شمارنده‌های تکرار اکشن و نگهداری TaskPlan به صورت سریالایز JSON با حالت فال‌بک In-Memory.
+* **`src/application/stages/s4_dag_planner.py` (۱۲۶ خط):** مرحله چهارم پایپ‌لاین؛ شکستن اهداف چندمرحله‌ای کاربر به DAG گام‌های اتمی (`SubTask`) با تعیین وابستگی‌ها (`depends_on`) و فشرده‌سازی اپیزودیک تاریخچه (`Episodic Memory Folding`) هنگام اتمام هر گام.
+* **تست گیت فاز ۹:** پاس شدن ۶ تست در `test_phase9_redis_state.py` و `test_phase9_dag_planner.py` و تایید E2E فولد شدن تاریخچه گام ۱ پس از اتمام آن.
+
 ---
 
 ## ۴. نتایج ممیزی و کیفیت کد
-* **مجموع تست‌های پاس‌شده:** **۷۴ از ۷۴ تست پاس‌شده (۱۰۰٪ در ۳.۱۷ ثانیه)**.
+* **مجموع تست‌های پاس‌شده:** **۸۰ از ۸۰ تست پاس‌شده (۱۰۰٪ در ۳.۳۲ ثانیه)**.
 * **بررسی تایپ استاتیک (`mypy --strict`):** **صفر خطا در تمامی فایل‌های سورس**.
 * **قانون تک‌مسئولیتی سخت‌گیرانه (Strict SRP):** تمام فایل‌های پروژه زیر ۲۰۰ خط کد هستند.
 * **خلوص معماری هگزاگونال:** صفر ایمپورت زیرساختی در لایه‌های دامنه، پورت و اپلیکیشن.
 
 ---
 
-## ۵. نقشه راه فاز ۹ — گام بعدی (`Anti-Amnesia State Machine & Task DAG`)
+## ۵. نقشه راه فاز ۱۰ — گام بعدی (`CircuitBreakerGuardStage` + `KvAlignedPromptCompiler`)
 
 طبق بخش ۷ سند `ARCHITECTURE.md`:
-1. **`orchestrator/src/adapters/graph_and_state/redis_state_adapter.py`:** پیاده‌سازی `IStateStore` روی پروتکل Redis در FalkorDB.
-2. **`orchestrator/src/application/stages/s4_dag_planner.py`:** مرحله ۴ پایپ‌لاین برای تبدیل تسک‌های پیچیده به DAG اتمی و فشرده‌سازی سوابق تکمیل‌شده (Episodic Memory Folding).
-3. **تست‌های واحد و یکپارچگی فاز ۹** و اتصال به `scripts/verify_phase.py --phase 9`.
+1. **`orchestrator/src/application/stages/s8_circuit_breaker.py`:** مرحله ۸ پایپ‌لاین برای ردیابی هش‌های اکشن‌ها، شکستن لوپ‌های تکرار، تنظیم پویا `temperature` و برانگیختن `CircuitOpenError` در صورت ۳ بار شکست پیاپی.
+2. **`orchestrator/src/application/stages/s9_prompt_compiler.py`:** مرحله ۹ پایپ‌لاین برای چیدمان دترمینستیک بلوک‌های پرامپت (System, Contracts, RAG, Episodic, History) با تراز دقیق بایت‌ها برای حداکثر کردن کش KV در VRAM و سقف بودجه توکن.
+3. **تست‌های واحد و یکپارچگی فاز ۱۰** و اتصال به `scripts/verify_phase.py --phase 10`.
