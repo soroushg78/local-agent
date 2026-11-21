@@ -1395,9 +1395,198 @@ def run_phase9_checks() -> bool:
     return False
 
 
+def run_phase10_checks() -> bool:
+    """Runs Phase 10 Test Gate: Circuit Breaker & KV-Aligned Prompt Compiler (Stages 8 & 9)."""
+    print(f"\n{BOLD}{CYAN}================================================================={RESET}")
+    print(f"{BOLD}{CYAN}🏛️  Symphonic Orchestrator - Phase 10 Circuit Breaker & Compiler Gate{RESET}")
+    print(f"{BOLD}{CYAN}================================================================={RESET}\n")
+
+    all_passed = True
+
+    # 1. Unit & Stage tests via pytest
+    print(f"{BOLD}[1/4] Running Phase 10 Unit & Stage Tests (pytest)...{RESET}")
+    rc, out = _exec_check(
+        [
+            "docker",
+            "exec",
+            "symphonic-orchestrator",
+            "pytest",
+            "-v",
+            "tests/application/test_phase10_circuit_breaker_and_compiler.py",
+        ],
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-v",
+            "-c",
+            "orchestrator/pyproject.toml",
+            "orchestrator/tests/application/test_phase10_circuit_breaker_and_compiler.py",
+        ],
+    )
+    print(out.rstrip())
+    print()
+    if rc != 0:
+        all_passed = False
+
+    # 2. Strict type checking via mypy
+    print(f"{BOLD}[2/4] Running Strict Type Check (mypy --strict)...{RESET}")
+    rc, out = _exec_check(
+        [
+            "docker",
+            "exec",
+            "symphonic-orchestrator",
+            "mypy",
+            "--strict",
+            "src/application/stages/s8_circuit_breaker.py",
+            "src/application/stages/s9_prompt_compiler.py",
+            "tests/application/test_phase10_circuit_breaker_and_compiler.py",
+        ],
+        [
+            sys.executable,
+            "-m",
+            "mypy",
+            "--strict",
+            "--config-file",
+            "orchestrator/pyproject.toml",
+            "orchestrator/src/application/stages/s8_circuit_breaker.py",
+            "orchestrator/src/application/stages/s9_prompt_compiler.py",
+            "orchestrator/tests/application/test_phase10_circuit_breaker_and_compiler.py",
+        ],
+    )
+    print(out.rstrip())
+    print()
+    if rc != 0:
+        all_passed = False
+
+    # 3. Check line counts of Phase 10 files (<= 200 lines guard)
+    print(f"{BOLD}[3/4] Verifying Strict SRP File Line Limits (<= 200 lines)...{RESET}")
+    phase10_files = [
+        "orchestrator/src/application/stages/s8_circuit_breaker.py",
+        "orchestrator/src/application/stages/s9_prompt_compiler.py",
+        "orchestrator/tests/application/test_phase10_circuit_breaker_and_compiler.py",
+    ]
+    srp_ok = True
+    for file_path in phase10_files:
+        full_path = os.path.abspath(file_path)
+        if not os.path.exists(full_path):
+            print(f"  {RED}Missing file: {file_path}{RESET}")
+            srp_ok = False
+            continue
+        with open(full_path, "r", encoding="utf-8") as f:
+            lines = len(f.readlines())
+        status = f"{GREEN}PASS{RESET}" if lines <= 200 else f"{RED}FAIL (>200){RESET}"
+        print(f"  • {file_path:<74} -> {lines:>3} lines [{status}]")
+        if lines > 200:
+            srp_ok = False
+    print()
+    if not srp_ok:
+        all_passed = False
+
+    # 4. End-to-end Circuit Breaker loop detection and KV-cache byte-for-byte Block 1 & 2 determinism
+    print(f"{BOLD}[4/4] Verifying Circuit Breaker (CircuitOpenError) & Block 1-2 Determinism...{RESET}")
+    try:
+        sys.path.insert(0, os.path.abspath("orchestrator"))
+        import asyncio
+        from collections.abc import Sequence
+        from src.adapters.graph_and_state.redis_state_adapter import RedisStateAdapter
+        from src.application.context.pipeline_context import PipelineContext
+        from src.application.stages.s8_circuit_breaker import CircuitBreakerGuardStage
+        from src.application.stages.s9_prompt_compiler import KvAlignedPromptCompiler
+        from src.domain.entities.chat_message import ChatMessage, MessageRole
+        from src.domain.entities.code_contract import FileContract, MethodSignature
+        from src.domain.exceptions.domain_exceptions import CircuitOpenError
+        from src.ports.outbound.tokenizer_port import ITokenizer
+
+        class _P10Tokenizer(ITokenizer):
+            async def count_tokens(self, text: str) -> int:
+                return len(text.split()) if text.strip() else 0
+
+            async def count_messages_tokens(self, messages: Sequence[ChatMessage]) -> int:
+                return sum(len(m.content.split()) + 4 for m in messages) + 2
+
+        async def _test_p10_e2e() -> bool:
+            store = RedisStateAdapter(in_memory=True)
+            cb = CircuitBreakerGuardStage(store, max_repeats=3)
+            compiler = KvAlignedPromptCompiler(_P10Tokenizer())
+
+            # Verification 1: Simulate 3 repeating actions -> CircuitOpenError
+            tool_msg = ChatMessage(
+                role=MessageRole.ASSISTANT,
+                content='<write_to_file path="auth.go">package auth\nfunc Login() {}</write_to_file>',
+            )
+            sess = "p10_e2e_session"
+            ctx1 = PipelineContext.create_initial(sess, "Action", messages=[tool_msg])
+            await cb.execute(ctx1)
+
+            ctx2 = PipelineContext.create_initial(sess, "Action", messages=[tool_msg])
+            out2 = await cb.execute(ctx2)
+            if out2.temperature != 0.45 or out2.repeat_penalty != 1.18:
+                print("    Failed: Temperature not adjusted on 2nd repeat")
+                return False
+
+            ctx3 = PipelineContext.create_initial(sess, "Action", messages=[tool_msg])
+            circuit_opened = False
+            try:
+                await cb.execute(ctx3)
+            except CircuitOpenError:
+                circuit_opened = True
+
+            if not circuit_opened:
+                print("    Failed: CircuitOpenError not raised on 3rd repeat")
+                return False
+
+            # Verification 2: Verify Block 1 and Block 2 byte-for-byte identical across consecutive requests
+            sig = MethodSignature(name="GetUser", signature="func GetUser(id int) *User")
+            c1 = FileContract("pkg/b.go", "go", "hash_b", functions=(sig,))
+            c2 = FileContract("pkg/a.go", "go", "hash_a", functions=(sig,))
+
+            req1 = PipelineContext.create_initial("r1", "Query 1")
+            req1.dependency_contracts = [c1, c2]
+
+            req2 = PipelineContext.create_initial("r2", "Query 2 completely different")
+            req2.dependency_contracts = [c2, c1]
+
+            b1_1 = compiler.render_block1(req1)
+            b1_2 = compiler.render_block1(req2)
+            if b1_1 != b1_2:
+                print("    Failed: Block 1 is not byte-for-byte identical")
+                return False
+
+            b2_1 = compiler.render_block2(req1)
+            b2_2 = compiler.render_block2(req2)
+            if b2_1 != b2_2:
+                print("    Failed: Block 2 is not byte-for-byte identical")
+                return False
+
+            # Full compile
+            compiled1 = await compiler.execute(req1)
+            if not compiled1.messages or compiled1.messages[0].role != MessageRole.SYSTEM:
+                print("    Failed: Compiled messages missing SYSTEM prefix")
+                return False
+
+            return True
+
+        e2e_ok = asyncio.run(_test_p10_e2e())
+        print(f"  • E2E Circuit Breaker (3x error) & Block 1-2 Determinism -> [{'PASS' if e2e_ok else 'FAIL'}]")
+        if not e2e_ok:
+            all_passed = False
+    except Exception as exc:
+        print(f"  {RED}Phase 10 E2E verification failed: {exc}{RESET}")
+        all_passed = False
+
+    print()
+    print(f"{BOLD}================================================================={RESET}")
+    if all_passed:
+        print(f"{BOLD}{GREEN}✅ PHASE 10 CIRCUIT BREAKER & COMPILER: ALL CHECKS PASSED!{RESET}")
+        return True
+    print(f"{BOLD}{RED}❌ PHASE 10 FAILED: Review output above.{RESET}")
+    return False
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Symphonic Phase Verification Runner")
-    parser.add_argument("--phase", type=int, default=1, help="Phase number to verify (implemented: 1, 2, 3, 4, 5, 6, 7, 8, 9)")
+    parser.add_argument("--phase", type=int, default=1, help="Phase number to verify (implemented: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)")
     parser.add_argument("--wait", type=int, default=0, help="Wait N seconds for services to become ready")
     parser.add_argument("--interval", type=int, default=5, help="Polling interval when waiting")
     args = parser.parse_args()
@@ -1418,6 +1607,8 @@ def main() -> None:
         sys.exit(0 if run_phase8_checks() else 1)
     if args.phase == 9:
         sys.exit(0 if run_phase9_checks() else 1)
+    if args.phase == 10:
+        sys.exit(0 if run_phase10_checks() else 1)
 
     if args.phase != 1:
         print(f"{YELLOW}Verification for Phase {args.phase} will be registered when Phase {args.phase} is implemented.{RESET}")

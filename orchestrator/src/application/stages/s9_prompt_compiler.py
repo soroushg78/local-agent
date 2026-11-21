@@ -1,0 +1,125 @@
+"""Stage 9: KV-Cache-aligned prompt compilation and token budgeting stage."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Sequence
+from typing import Any
+
+from src.domain.entities.chat_message import ChatMessage, MessageRole
+from src.ports.inbound.pipeline_stage_port import ContextT, IPipelineStage
+from src.ports.outbound.telemetry_port import ITelemetrySink, TelemetryEvent
+from src.ports.outbound.tokenizer_port import ITokenizer
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_STATIC_SYSTEM = (
+    "You are an expert autonomous software engineer operating inside Symphonic Orchestrator.\n"
+    "Follow architectural constraints strictly. Produce clean code without unnecessary prose.\n"
+    "Available XML Tools: <read_file>, <write_to_file>, <apply_diff>, <execute_command>."
+)
+
+
+class KvAlignedPromptCompiler(IPipelineStage):
+    """Stage 9: Arranges prompt blocks from static to dynamic to maximize VRAM KV-cache reuse."""
+
+    def __init__(
+        self,
+        tokenizer: ITokenizer,
+        telemetry_sink: ITelemetrySink | None = None,
+        static_system_prompt: str = DEFAULT_STATIC_SYSTEM,
+    ) -> None:
+        self._tokenizer = tokenizer
+        self._telemetry_sink = telemetry_sink
+        self._static_system_prompt = static_system_prompt.strip()
+
+    @property
+    def stage_name(self) -> str:
+        """Human-readable identifier of this pipeline stage."""
+        return "Stage 9: PromptCompiler"
+
+    def render_block1(self, context: ContextT) -> str:
+        """Renders Block 1: Completely static system rules and tool schemas."""
+        return f"[SYSTEM RULES & TOOL CONTRACTS]\n{self._static_system_prompt}"
+
+    def render_block2(self, context: ContextT) -> str:
+        """Renders Block 2: Semi-static black-box API contracts sorted deterministically."""
+        if not context.dependency_contracts:
+            return ""
+        sorted_contracts = sorted(context.dependency_contracts, key=lambda c: c.file_path)
+        rendered = "\n\n".join(c.render_black_box() for c in sorted_contracts)
+        return f"[DEPENDENCY API CONTRACTS]\n{rendered}"
+
+    def render_block3(self, context: ContextT) -> str:
+        """Renders Block 3: Top-3 Hybrid RAG documentation chunks."""
+        if not context.rag_chunks:
+            return ""
+        rendered = "\n\n".join(chunk.render_prompt_block() for chunk in context.rag_chunks[:3])
+        return f"[TECHNICAL DOCUMENTATION]\n{rendered}"
+
+    def render_block4(self, context: ContextT) -> str:
+        """Renders Block 4: Completed episodic summaries and active subtask directive."""
+        if context.task_plan is None:
+            return ""
+        parts: list[str] = ["[TASK PLAN & EPISODIC MEMORY]"]
+        summaries = context.task_plan.completed_summaries()
+        if summaries:
+            parts.append("Completed Episodes:\n" + "\n".join(s.render() for s in summaries))
+        active = context.task_plan.active_step()
+        if active:
+            parts.append(f"Active Subtask ({active.task_id}): {active.title}\n{active.description}")
+        return "\n\n".join(parts)
+
+    async def execute(self, context: ContextT) -> ContextT:
+        """Compiles KV-aligned prompt blocks and enforces context token budget."""
+        b1 = self.render_block1(context)
+        b2 = self.render_block2(context)
+        b3 = self.render_block3(context)
+        b4 = self.render_block4(context)
+
+        t1 = await self._tokenizer.count_tokens(b1)
+        t2 = await self._tokenizer.count_tokens(b2)
+        t3 = await self._tokenizer.count_tokens(b3)
+        t4 = await self._tokenizer.count_tokens(b4)
+
+        system_parts = [p for p in (b1, b2, b3, b4) if p]
+        compiled_system = "\n\n".join(system_parts)
+
+        rem_history_cap = context.token_budget.remaining_history_tokens(t1 + t2 + t3 + t4)
+        non_system_msgs = [m for m in context.messages if m.role != MessageRole.SYSTEM]
+
+        # Prune oldest history messages if over budget (preserving latest user prompt)
+        history = list(non_system_msgs)
+        while len(history) > 1:
+            h_tokens = await self._tokenizer.count_messages_tokens(history)
+            if h_tokens <= rem_history_cap:
+                break
+            history.pop(0)
+
+        t5 = await self._tokenizer.count_messages_tokens(history)
+        context.token_budget.validate_usage(block1=t1, block2=t2, block3=t3, block4=t4, block5=t5)
+
+        compiled_messages: list[ChatMessage] = [
+            ChatMessage(role=MessageRole.SYSTEM, content=compiled_system)
+        ]
+        compiled_messages.extend(history)
+        context.messages = compiled_messages
+
+        if self._telemetry_sink is not None:
+            await self._telemetry_sink.emit(
+                TelemetryEvent(
+                    event_type="PROMPT_COMPILED",
+                    session_id=context.session_id,
+                    stage_name=self.stage_name,
+                    payload={
+                        "block1_tokens": t1,
+                        "block2_tokens": t2,
+                        "block3_tokens": t3,
+                        "block4_tokens": t4,
+                        "block5_tokens": t5,
+                        "total_input_tokens": t1 + t2 + t3 + t4 + t5,
+                    },
+                )
+            )
+
+        return context

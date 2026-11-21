@@ -17,7 +17,8 @@
 | **فاز ۷** | **مراحل ۵ و ۶ پایپ‌لاین (`ContractHarvester` + `ReadInterceptor`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `s5_contract_harvester.py` (استخراج ۱-Hop از گراف)، `s6_read_interceptor.py` (مسدودسازی خواندن فایل وابسته و تزریق استاب)، نرمال‌سازی مسیرها (`verify_phase.py --phase 7`). |
 | **فاز ۸** | **پایپ‌لاین دانش دو مرحله‌ای (`Qdrant` + `Infinity` + `HybridRagRetrieval`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `markdown_chunker.py` (حفظ بلوک‌های کد)، `qdrant_adapter.py`، `infinity_adapter.py` (CPU Embed/Rerank)، `doc_ingestion_service.py`، `s7_hybrid_rag_retriever.py`، `ingest_docs.py`، ۸ تست جدید (`verify_phase.py --phase 8`). |
 | **فاز ۹** | **ماشین وضعیت ضد آلزایمر و خردکن تسک (`DagTaskPlannerStage` + `RedisStateAdapter`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `redis_state_adapter.py` (پروتکل Redis در FalkorDB با فال‌بک In-Memory)، `s4_dag_planner.py` (خردکردن تسک به گام‌های DAG و فشرده‌سازی اپیزودیک تاریخچه)، ۶ تست پاس‌شده (`verify_phase.py --phase 9`). |
-| **فاز ۱۰** | **نگهبان ضد لوپ (`CircuitBreakerGuardStage`) و کامپایلر کانتکست (`KvAlignedPromptCompiler`)** | **آماده شروع** 🚀 | پیاده‌سازی مراحل ۸ و ۹ پایپ‌لاین برای شکستن لوپ‌های تکرار و چیدمان دترمینستیک بلوک‌ها برای کش VRAM با شمارش دقیق توکن. |
+| **فاز ۱۰** | **نگهبان ضد لوپ (`CircuitBreakerGuardStage`) و کامپایلر کانتکست (`KvAlignedPromptCompiler`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `s8_circuit_breaker.py` (انگشت‌نگاری اکشن و شکستن لوپ)، `s9_prompt_compiler.py` (چیدمان ۵ بلوک دترمینستیک KV-Cache و بودجه‌بندی توکن)، ۳ تست جدید (`verify_phase.py --phase 10`). |
+| **فاز ۱۱** | **بافر استریم هوشمند و گارد سینتکس خروجی (`HybridAstStreamGuard` & `MicroRepair`)** | **آماده شروع** 🚀 | رهگیری تگ‌های `<write_to_file>` و `<apply_diff>` در استریم، اعتبارسنجی سینتکس با `tree-sitter` قبل از تحویل به IDE و تعمیر خودکار خطاها. |
 
 ---
 
@@ -68,19 +69,25 @@
 * **`src/application/stages/s4_dag_planner.py` (۱۲۶ خط):** مرحله چهارم پایپ‌لاین؛ شکستن اهداف چندمرحله‌ای کاربر به DAG گام‌های اتمی (`SubTask`) با تعیین وابستگی‌ها (`depends_on`) و فشرده‌سازی اپیزودیک تاریخچه (`Episodic Memory Folding`) هنگام اتمام هر گام.
 * **تست گیت فاز ۹:** پاس شدن ۶ تست در `test_phase9_redis_state.py` و `test_phase9_dag_planner.py` و تایید E2E فولد شدن تاریخچه گام ۱ پس از اتمام آن.
 
+### ز) فاز ۱۰ — نگهبان ضد لوپ و کامپایلر کانتکست (`verify_phase.py --phase 10`)
+* **`src/application/stages/s8_circuit_breaker.py` (۱۲۴ خط):** مرحله هشتم پایپ‌لاین؛ محاسبه انگشت‌نگاری اتمیک اکشن‌ها، تغییر پویای دما به `0.45` و جریمه تکرار به `1.18` در تکرار دوم، و پرتاب خطای `CircuitOpenError` در تکرار سوم برای شکستن قطعی لوپ.
+* **`src/application/stages/s9_prompt_compiler.py` (۱۲۵ خط):** مرحله نهم پایپ‌لاین؛ چیدمان دقیق دترمینستیک ۵ بلوک پرامپت (سیستم، قراردادها، داکیومنت‌ها، پلن اپیزودیک، تاریخچه) از ثابت‌ترین به متغیرترین جهت حداکثر کردن استفاده از KV Cache سخت‌افزاری VRAM با تضمین انطباق بایت‌به‌بایت بلوک ۱ و ۲.
+* **تست گیت فاز ۱۰:** پاس شدن ۳ تست در `test_phase10_circuit_breaker_and_compiler.py` و تایید E2E رفتار Circuit Breaker و دترمینیسم بایت‌به‌بایت بلوک‌ها.
+
 ---
 
 ## ۴. نتایج ممیزی و کیفیت کد
-* **مجموع تست‌های پاس‌شده:** **۸۰ از ۸۰ تست پاس‌شده (۱۰۰٪ در ۳.۳۲ ثانیه)**.
+* **مجموع تست‌های پاس‌شده:** **۸۳ از ۸۳ تست پاس‌شده (۱۰۰٪ در ۳.۱۶ ثانیه)**.
 * **بررسی تایپ استاتیک (`mypy --strict`):** **صفر خطا در تمامی فایل‌های سورس**.
 * **قانون تک‌مسئولیتی سخت‌گیرانه (Strict SRP):** تمام فایل‌های پروژه زیر ۲۰۰ خط کد هستند.
 * **خلوص معماری هگزاگونال:** صفر ایمپورت زیرساختی در لایه‌های دامنه، پورت و اپلیکیشن.
 
 ---
 
-## ۵. نقشه راه فاز ۱۰ — گام بعدی (`CircuitBreakerGuardStage` + `KvAlignedPromptCompiler`)
+## ۵. نقشه راه فاز ۱۱ — گام بعدی (`HybridAstStreamGuard` & `MicroRepair`)
 
 طبق بخش ۷ سند `ARCHITECTURE.md`:
-1. **`orchestrator/src/application/stages/s8_circuit_breaker.py`:** مرحله ۸ پایپ‌لاین برای ردیابی هش‌های اکشن‌ها، شکستن لوپ‌های تکرار، تنظیم پویا `temperature` و برانگیختن `CircuitOpenError` در صورت ۳ بار شکست پیاپی.
-2. **`orchestrator/src/application/stages/s9_prompt_compiler.py`:** مرحله ۹ پایپ‌لاین برای چیدمان دترمینستیک بلوک‌های پرامپت (System, Contracts, RAG, Episodic, History) با تراز دقیق بایت‌ها برای حداکثر کردن کش KV در VRAM و سقف بودجه توکن.
-3. **تست‌های واحد و یکپارچگی فاز ۱۰** و اتصال به `scripts/verify_phase.py --phase 10`.
+1. **`orchestrator/src/application/stream/xml_tag_detector.py`:** ماشین وضعیت تشخیص تگ‌های `<thinking>` و `<write_to_file>` و `<apply_diff>`.
+2. **`orchestrator/src/application/stream/ast_stream_guard.py`:** بافر کردن بلوک کد، استریم زنده تفکر، تست سینتکس با Tree-sitter و فلاش به IDE.
+3. **`orchestrator/src/application/stream/micro_repair_service.py`:** درخواست اصلاح خودکار کد در صورت خطای سینتکس قبل از ارسال به IDE.
+4. **تست‌های واحد و یکپارچگی فاز ۱۱** و اتصال به `scripts/verify_phase.py --phase 11`.
