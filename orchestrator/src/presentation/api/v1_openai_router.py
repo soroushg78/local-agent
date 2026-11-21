@@ -48,7 +48,7 @@ def _to_ascii_header(value: str, limit: int = 200) -> str:
 async def _prepare_messages(
     req: ChatCompletionRequest,
     container: AppContainer,
-) -> tuple[list[ChatMessage], bool, str]:
+) -> tuple[list[ChatMessage], bool, str, str]:
     domain_msgs = [
         ChatMessage(role=MessageRole(m.role), content=m.text_content(), name=m.name)
         for m in req.messages
@@ -58,14 +58,15 @@ async def _prepare_messages(
         None,
     )
     if last_user_idx is None:
-        return domain_msgs, False, ""
+        return domain_msgs, False, "", ""
 
     user_msg = domain_msgs[last_user_idx]
+    raw_prompt = user_msg.content
     if not user_msg.contains_persian():
-        return domain_msgs, False, ""
+        return domain_msgs, False, "", raw_prompt
 
     try:
-        result = await container.prompt_transpiler.transpile(user_msg.content)
+        result = await container.prompt_transpiler.transpile(raw_prompt)
     except TranspilationError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -73,7 +74,7 @@ async def _prepare_messages(
         domain_msgs[last_user_idx] = user_msg.with_content(
             f"{result.english_spec}{_PERSIAN_REPLY_DIRECTIVE}"
         )
-    return domain_msgs, result.was_translated, result.english_spec
+    return domain_msgs, result.was_translated, result.english_spec, raw_prompt
 
 
 def _build_gen_config(req: ChatCompletionRequest, container: AppContainer) -> LLMGenerationConfig:
@@ -104,7 +105,7 @@ async def chat_completions(
 ) -> StreamingResponse | JSONResponse:
     """OpenAI-compatible chat completion endpoint with Persian transpilation & SSE."""
     container = _get_container(request)
-    domain_msgs, was_transpiled, english_spec = await _prepare_messages(payload, container)
+    domain_msgs, was_transpiled, english_spec, raw_prompt = await _prepare_messages(payload, container)
     prompt_tokens = await container.tokenizer.count_messages_tokens(domain_msgs)
     gen_config = _build_gen_config(payload, container)
     model_id = payload.model or container.settings.served_model_name
@@ -115,6 +116,18 @@ async def chat_completions(
     }
     if was_transpiled and english_spec:
         headers["X-Symphonic-Transpiled-Spec"] = _to_ascii_header(english_spec)
+
+    await container.emit_telemetry(
+        event_type="PROMPT_PROCESSED",
+        stage_name="Stage 2: BilingualPromptTranspiler",
+        session_id=str(uuid.uuid4())[:8],
+        payload={
+            "raw_persian": raw_prompt,
+            "transpiled_spec": english_spec,
+            "was_transpiled": was_transpiled,
+            "token_budget": {"prompt": prompt_tokens, "reserve": gen_config.max_tokens},
+        },
+    )
 
     if payload.stream:
         return StreamingResponse(
@@ -159,9 +172,7 @@ async def _stream_sse_response(
             id=completion_id,
             created=created,
             model=model_id,
-            choices=[
-                ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(content=token_delta))
-            ],
+            choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(content=token_delta))],
         )
         yield f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
 
@@ -169,9 +180,7 @@ async def _stream_sse_response(
         id=completion_id,
         created=created,
         model=model_id,
-        choices=[
-            ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(), finish_reason="stop")
-        ],
+        choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(), finish_reason="stop")],
     )
     yield f"data: {end_chunk.model_dump_json(exclude_none=True)}\n\n"
     yield "data: [DONE]\n\n"

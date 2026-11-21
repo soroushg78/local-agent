@@ -460,9 +460,118 @@ def run_phase3_checks() -> bool:
     return False
 
 
+def _exec_check(docker_cmd: List[str], local_cmd: List[str]) -> Tuple[int, str]:
+    """Runs a command inside Docker container if available; falls back to local execution."""
+    try:
+        res = subprocess.run(docker_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if res.returncode == 0:
+            return res.returncode, res.stdout
+    except Exception:
+        pass
+    res = subprocess.run(local_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    return res.returncode, res.stdout
+
+
+def run_phase4_checks() -> bool:
+    """Runs Phase 4 Test Gate: Cockpit Live HUD, WebSocket, Phoenix Telemetry, pytest & mypy."""
+    print(f"\n{BOLD}{CYAN}================================================================={RESET}")
+    print(f"{BOLD}{CYAN}🏛️  Symphonic Orchestrator - Phase 4 Cockpit HUD & Telemetry Gate{RESET}")
+    print(f"{BOLD}{CYAN}================================================================={RESET}\n")
+
+    all_passed = True
+
+    # 1. Unit & Integration tests
+    print(f"{BOLD}[1/4] Running Unit Tests (pytest)...{RESET}")
+    rc, out = _exec_check(
+        ["docker", "exec", "symphonic-orchestrator", "pytest", "-v"],
+        [sys.executable, "-m", "pytest", "-v", "orchestrator/tests"],
+    )
+    print(out.rstrip())
+    print()
+    if rc != 0:
+        all_passed = False
+
+    # 2. Strict type check
+    print(f"{BOLD}[2/4] Running Strict Type Check (mypy --strict)...{RESET}")
+    rc, out = _exec_check(
+        ["docker", "exec", "symphonic-orchestrator", "mypy", "--strict", "src", "tests"],
+        [
+            sys.executable,
+            "-m",
+            "mypy",
+            "--strict",
+            "--config-file",
+            "orchestrator/pyproject.toml",
+            "orchestrator/src",
+            "orchestrator/tests",
+        ],
+    )
+    print(out.rstrip())
+    print()
+    if rc != 0:
+        all_passed = False
+
+    # 3. Verify Cockpit Live HUD endpoints
+    print(f"{BOLD}[3/4] Verifying Cockpit Live HUD endpoints (/hud, /hud/api/snapshot)...{RESET}")
+    try:
+        sys.path.insert(0, os.path.abspath("orchestrator"))
+        from fastapi.testclient import TestClient
+        from src.main import create_app
+        from src.config.container import AppContainer
+
+        client = TestClient(create_app(AppContainer.build()))
+        hud_resp = client.get("/hud")
+        snap_resp = client.get("/hud/api/snapshot")
+        ev_resp = client.post(
+            "/hud/api/test-event",
+            json={
+                "event_type": "VERIFY_PHASE_4",
+                "session_id": "verify-session",
+                "stage_name": "Stage 4: Verification",
+                "payload": {
+                    "token_budget": {"prompt": 50, "reserve": 2048},
+                    "raw_persian": "تست بررسی فاز ۴",
+                    "transpiled_spec": "Phase 4 verification test",
+                },
+            },
+        )
+
+        hud_ok = hud_resp.status_code == 200 and "Symphonic Cockpit" in hud_resp.text
+        snap_ok = snap_resp.status_code == 200 and "token_budget" in snap_resp.json()
+        ev_ok = ev_resp.status_code == 200 and ev_resp.json().get("status") == "emitted"
+
+        print(f"  • GET  /hud              -> HTTP {hud_resp.status_code} ({'PASS' if hud_ok else 'FAIL'})")
+        print(f"  • GET  /hud/api/snapshot -> HTTP {snap_resp.status_code} ({'PASS' if snap_ok else 'FAIL'})")
+        print(f"  • POST /hud/api/test-event -> HTTP {ev_resp.status_code} ({'PASS' if ev_ok else 'FAIL'})")
+
+        if not (hud_ok and snap_ok and ev_ok):
+            all_passed = False
+    except Exception as exc:
+        print(f"  {RED}HUD verification failed: {exc}{RESET}")
+        all_passed = False
+    print()
+
+    # 4. Check Phoenix OTel sink
+    print(f"{BOLD}[4/4] Checking Arize Phoenix Telemetry Sink & UI Port...{RESET}")
+    phoenix_ok, phoenix_msg, phoenix_lat = check_http_health("http://localhost:6006/")
+    if phoenix_ok:
+        print(f"  • Arize Phoenix UI (:6006) -> [{GREEN}ONLINE{RESET}] Latency: {phoenix_lat:.1f}ms")
+    else:
+        print(f"  • Arize Phoenix UI (:6006) -> [{YELLOW}PENDING/CONTAINER OFF{RESET}] ({phoenix_msg})")
+        print("    (Mock mode enabled in adapter; Phoenix UI will be accessible once Docker container is started)")
+
+    print()
+    print(f"{BOLD}================================================================={RESET}")
+    if all_passed:
+        print(f"{BOLD}{GREEN}✅ PHASE 4 COCKPIT HUD & TELEMETRY: ALL CHECKS PASSED!{RESET}")
+        return True
+    print(f"{BOLD}{RED}❌ PHASE 4 FAILED: Review output above.{RESET}")
+    return False
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Symphonic Phase Verification Runner")
-    parser.add_argument("--phase", type=int, default=1, help="Phase number to verify (implemented: 1, 2, 3)")
+    parser.add_argument("--phase", type=int, default=1, help="Phase number to verify (implemented: 1, 2, 3, 4)")
     parser.add_argument("--wait", type=int, default=0, help="Wait N seconds for services to become ready")
     parser.add_argument("--interval", type=int, default=5, help="Polling interval when waiting")
     args = parser.parse_args()
@@ -471,6 +580,8 @@ def main() -> None:
         sys.exit(0 if run_phase2_checks() else 1)
     if args.phase == 3:
         sys.exit(0 if run_phase3_checks() else 1)
+    if args.phase == 4:
+        sys.exit(0 if run_phase4_checks() else 1)
 
     if args.phase != 1:
         print(f"{YELLOW}Verification for Phase {args.phase} will be registered when Phase {args.phase} is implemented.{RESET}")

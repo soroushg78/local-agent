@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Symphonic Cockpit HUD | رصد زنده ارکستریتور</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Alpine.js -->
+  <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <!-- Vazirmatn Font for Persian -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Vazirmatn', 'ui-sans-serif', 'system-ui'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { font-family: 'Vazirmatn', sans-serif; }
+    .ltr-content { direction: ltr; text-align: left; }
+    @keyframes pulse-subtle { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+    .pulse-glow { animation: pulse-subtle 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col antialiased selection:bg-indigo-600 selection:text-white"
+      x-data="hudApp()" x-init="init()">
+
+  <!-- Top Navigation / Status Header -->
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-50 px-6 py-3">
+    <div class="max-w-7xl mx-auto flex items-center justify-between">
+      <div class="flex items-center space-x-4 space-x-reverse">
+        <span class="text-2xl">🏛️</span>
+        <div>
+          <h1 class="text-lg font-bold tracking-tight text-white flex items-center gap-2">
+            Symphonic Cockpit Live HUD
+            <span class="text-xs px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-mono">Phase 4</span>
+          </h1>
+          <p class="text-xs text-slate-400">داشبورد زنده ارکستراسیون ایجنتیک لوکال و تلمتری OTel</p>
+        </div>
+      </div>
+
+      <!-- Live Connection & Links -->
+      <div class="flex items-center space-x-4 space-x-reverse text-xs">
+        <!-- Arize Phoenix Link -->
+        <a href="http://localhost:6006" target="_blank" class="px-3 py-1.5 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/30 transition flex items-center gap-1.5 font-mono">
+          <span>Arize Phoenix :6006</span>
+          <span>↗</span>
+        </a>
+
+        <!-- WebSocket Status Indicator -->
+        <div class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700">
+          <span class="w-2.5 h-2.5 rounded-full" :class="connected ? 'bg-emerald-500 pulse-glow shadow-[0_0_8px_rgba(16,185,129,0.7)]' : 'bg-red-500'"></span>
+          <span class="font-mono text-slate-300" x-text="connected ? 'WS LIVE' : 'WS OFFLINE'"></span>
+        </div>
+
+        <!-- Simulate Test Event Button -->
+        <button @click="triggerSimulatedEvent()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium transition shadow-sm active:scale-95">
+          شبیه‌سازی رویداد
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main HUD Body -->
+  <main class="max-w-7xl mx-auto w-full px-6 py-6 flex-1 space-y-6">
+
+    <!-- Top Grid: Guard Status Badges & Hardware Envelope -->
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <!-- Circuit Breaker Guard -->
+      <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between">
+        <div>
+          <div class="text-xs text-slate-400 font-medium">Circuit Breaker (ضد لوپ)</div>
+          <div class="text-base font-bold mt-1" :class="circuitColor" x-text="snapshot.circuit_breaker.state"></div>
+          <div class="text-xs text-slate-500 mt-0.5">تکرار اکشن: <span class="font-mono text-slate-300" x-text="snapshot.circuit_breaker.repeat_count"></span> / 3</div>
+        </div>
+        <div class="w-10 h-10 rounded-lg flex items-center justify-center text-lg bg-slate-800 border border-slate-700">⚡</div>
+      </div>
+
+      <!-- Dependency Interceptor -->
+      <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between">
+        <div>
+          <div class="text-xs text-slate-400 font-medium">Dependency Interceptor</div>
+          <div class="text-base font-bold text-emerald-400 mt-1" x-text="snapshot.dependency_interceptor.active ? 'ACTIVE' : 'IDLE'"></div>
+          <div class="text-xs text-slate-500 mt-0.5">استاب‌های تزریق‌شده: <span class="font-mono text-slate-300" x-text="snapshot.dependency_interceptor.stubs_served"></span></div>
+        </div>
+        <div class="w-10 h-10 rounded-lg flex items-center justify-center text-lg bg-slate-800 border border-slate-700">🛡️</div>
+      </div>
+
+      <!-- AST Syntax Guard -->
+      <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between">
+        <div>
+          <div class="text-xs text-slate-400 font-medium">AST Syntax Guard</div>
+          <div class="text-base font-bold text-cyan-400 mt-1" x-text="snapshot.ast_syntax_guard.status"></div>
+          <div class="text-xs text-slate-500 mt-0.5">اصلاحات خودکار: <span class="font-mono text-slate-300" x-text="snapshot.ast_syntax_guard.repairs_count"></span></div>
+        </div>
+        <div class="w-10 h-10 rounded-lg flex items-center justify-center text-lg bg-slate-800 border border-slate-700">🌲</div>
+      </div>
+
+      <!-- Hardware Cap & VRAM -->
+      <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between">
+        <div>
+          <div class="text-xs text-slate-400 font-medium">GPU Hardware Envelope</div>
+          <div class="text-base font-bold text-amber-400 mt-1">RTX 3050 Laptop</div>
+          <div class="text-xs text-slate-500 mt-0.5">سقف VRAM: <span class="font-mono text-slate-300">5.10 GB</span></div>
+        </div>
+        <div class="w-10 h-10 rounded-lg flex items-center justify-center text-lg bg-slate-800 border border-slate-700">🎮</div>
+      </div>
+    </div>
+
+    <!-- Section: 9-Stage Chain of Responsibility Pipeline -->
+    <div class="p-5 rounded-2xl bg-slate-900 border border-slate-800">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-sm font-bold text-slate-200 flex items-center gap-2">
+          <span>🔄</span> پایپ‌لاین اجرای درخواست (Chain of Responsibility: S1 تا S9)
+        </h2>
+        <span class="text-xs font-mono text-indigo-400" x-text="'مرحله فعال: ' + snapshot.active_stage"></span>
+      </div>
+
+      <!-- Pipeline Stepper Track -->
+      <div class="grid grid-cols-3 md:grid-cols-9 gap-2">
+        <template x-for="(st, idx) in stages" :key="idx">
+          <div class="p-2.5 rounded-lg border text-center transition duration-300"
+               :class="getStageClasses(st.id)">
+            <div class="text-xs font-mono text-slate-400 mb-1" x-text="'S' + (idx + 1)"></div>
+            <div class="text-xs font-bold truncate" x-text="st.name"></div>
+            <div class="text-[10px] text-slate-500 mt-1 truncate" x-text="st.desc"></div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- Section: Token Budget Stacked Progress Bar -->
+    <div class="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-bold text-slate-200 flex items-center gap-2">
+          <span>📊</span> بودجه‌بندی دقیق توکن (VRAM KV-Cache Aligned)
+        </h2>
+        <div class="text-xs font-mono text-slate-400">
+          کل مصرف: <span class="text-white font-bold" x-text="budgetTotal"></span> / <span x-text="snapshot.token_budget.max_context"></span> توکن
+          (<span class="text-indigo-400 font-bold" x-text="budgetPercent + '%'"></span>)
+        </div>
+      </div>
+
+      <!-- Stacked Progress Bar -->
+      <div class="w-full h-5 rounded-full bg-slate-800 overflow-hidden flex ltr-content border border-slate-700/50">
+        <!-- System Block 1 (Amber) -->
+        <div class="bg-amber-500 hover:bg-amber-400 transition-all duration-300 relative group"
+             :style="'width: ' + getBudgetBlockPercent('system') + '%'" title="بلوک ۱: قوانین سیستم"></div>
+        <!-- Contracts Block 2 (Indigo) -->
+        <div class="bg-indigo-500 hover:bg-indigo-400 transition-all duration-300 relative group"
+             :style="'width: ' + getBudgetBlockPercent('contracts') + '%'" title="بلوک ۲: قراردادهای جعبه‌سیاه"></div>
+        <!-- RAG Block 3 (Cyan) -->
+        <div class="bg-cyan-500 hover:bg-cyan-400 transition-all duration-300 relative group"
+             :style="'width: ' + getBudgetBlockPercent('rag') + '%'" title="بلوک ۳: قطعات داکیومنت RAG"></div>
+        <!-- History Block 4 (Rose) -->
+        <div class="bg-rose-500 hover:bg-rose-400 transition-all duration-300 relative group"
+             :style="'width: ' + getBudgetBlockPercent('history') + '%'" title="بلوک ۴: تاریخچه و خلاصه DAG"></div>
+        <!-- Prompt Block 5 (Blue) -->
+        <div class="bg-blue-500 hover:bg-blue-400 transition-all duration-300 relative group"
+             :style="'width: ' + getBudgetBlockPercent('prompt') + '%'" title="بلوک ۵: پرامپت کاربر"></div>
+        <!-- Reserve (Emerald) -->
+        <div class="bg-emerald-600 hover:bg-emerald-500 transition-all duration-300 relative group"
+             :style="'width: ' + getBudgetBlockPercent('reserve') + '%'" title="رزرو خروجی مدل"></div>
+      </div>
+
+      <!-- Legend -->
+      <div class="grid grid-cols-2 md:grid-cols-6 gap-2 text-[11px] font-mono text-slate-400 pt-1">
+        <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded bg-amber-500"></span> سیستم: <span class="text-slate-200" x-text="snapshot.token_budget.system"></span></div>
+        <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded bg-indigo-500"></span> قراردادها: <span class="text-slate-200" x-text="snapshot.token_budget.contracts"></span></div>
+        <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded bg-cyan-500"></span> داکیومنت‌ها: <span class="text-slate-200" x-text="snapshot.token_budget.rag"></span></div>
+        <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded bg-rose-500"></span> تاریخچه: <span class="text-slate-200" x-text="snapshot.token_budget.history"></span></div>
+        <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded bg-blue-500"></span> پرامپت: <span class="text-slate-200" x-text="snapshot.token_budget.prompt"></span></div>
+        <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded bg-emerald-600"></span> رزرو خروجی: <span class="text-slate-200" x-text="snapshot.token_budget.reserve"></span></div>
+      </div>
+    </div>
+
+    <!-- Section: Bilingual Transpilation Studio -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <!-- Persian Raw Prompt -->
+      <div class="p-5 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2">
+            <span class="text-base">🇮🇷</span>
+            <h3 class="text-sm font-bold text-slate-200">پرامپت اصلی کاربر (فارسی)</h3>
+          </div>
+          <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">Raw Input</span>
+        </div>
+        <div class="flex-1 p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-slate-300 leading-relaxed min-h-[110px]"
+             x-text="snapshot.bilingual.raw_persian || 'در حال حاضر هیچ پرامپتی ارسال نشده است.'"></div>
+      </div>
+
+      <!-- Transpiled English Specification -->
+      <div class="p-5 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2">
+            <span class="text-base">🇬🇧</span>
+            <h3 class="text-sm font-bold text-slate-200">دستور فنی ترجمه‌شده (Transpiled Spec)</h3>
+          </div>
+          <div class="flex items-center gap-2 text-[11px] font-mono">
+            <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30" x-text="snapshot.bilingual.latency_ms > 0 ? snapshot.bilingual.latency_ms + 'ms' : '0.0s'"></span>
+            <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">temp=0.0</span>
+          </div>
+        </div>
+        <div class="flex-1 p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-emerald-300 leading-relaxed ltr-content overflow-x-auto min-h-[110px]"
+             x-text="snapshot.bilingual.transpiled_spec || '// No technical specification transpiled yet.'"></div>
+      </div>
+    </div>
+
+    <!-- Section: Live Telemetry Event Log Stream -->
+    <div class="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-bold text-slate-200 flex items-center gap-2">
+          <span>📡</span> لاگ زنده رویدادهای تلمتری (Live Telemetry Stream)
+        </h2>
+        <button @click="events = []" class="text-xs text-slate-500 hover:text-slate-300">پاکسازی لاگ</button>
+      </div>
+
+      <div class="h-44 rounded-xl bg-slate-950 border border-slate-800 p-3 font-mono text-xs overflow-y-auto space-y-1.5 ltr-content">
+        <template x-for="(ev, idx) in events" :key="idx">
+          <div class="flex items-start gap-2 text-slate-300 hover:bg-slate-900/60 p-1 rounded transition">
+            <span class="text-slate-600 select-none" x-text="formatTime(ev.timestamp)"></span>
+            <span class="px-1.5 py-0.2 rounded text-[10px] font-bold"
+                  :class="ev.event_type.includes('ERROR') ? 'bg-red-500/20 text-red-400 border border-red-500/30' : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'"
+                  x-text="ev.event_type"></span>
+            <span class="text-indigo-400 font-semibold" x-text="'[' + ev.stage_name + ']'"></span>
+            <span class="text-slate-400 truncate flex-1" x-text="JSON.stringify(ev.payload)"></span>
+          </div>
+        </template>
+        <div x-show="events.length === 0" class="text-slate-600 text-center py-12">در انتظار دریافت رویداد تلمتری...</div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-800/80 bg-slate-950 px-6 py-4 text-center text-xs text-slate-500">
+    Symphonic Local Agentic Orchestrator &copy; 2026 — Dual Observability (Arize Phoenix & Cockpit Live HUD)
+  </footer>
+
+  <!-- Alpine.js Application Logic -->
+  <script>
+    function hudApp() {
+      return {
+        connected: false,
+        socket: null,
+        events: [],
+        snapshot: {
+          active_stage: "IDLE",
+          active_session: "none",
+          last_event_type: "INIT",
+          circuit_breaker: { state: "CLOSED", repeat_count: 0 },
+          dependency_interceptor: { active: true, stubs_served: 0 },
+          ast_syntax_guard: { status: "ARMED", repairs_count: 0 },
+          token_budget: { system: 2200, contracts: 0, rag: 0, history: 0, prompt: 0, reserve: 3072, max_context: 8192 },
+          bilingual: { raw_persian: "", transpiled_spec: "", transpiled: false, latency_ms: 0.0 }
+        },
+        stages: [
+          { id: "S1", name: "Sanitizer", desc: "پاکسازی لاگ" },
+          { id: "S2", name: "Transpiler", desc: "ترجمه پرامپت" },
+          { id: "S3", name: "Router", desc: "تشخیص نیت" },
+          { id: "S4", name: "DAG Planner", desc: "برنامه تسک" },
+          { id: "S5", name: "Contracts", desc: "استخراج Stub" },
+          { id: "S6", name: "Interceptor", desc: "مسدودسازی فایل" },
+          { id: "S7", name: "Hybrid RAG", desc: "بازیابی دانش" },
+          { id: "S8", name: "Circuit Breaker", desc: "نگهبان لوپ" },
+          { id: "S9", name: "Compiler", desc: "چیدمان کش" }
+        ],
+        init() {
+          this.connectWs();
+          // Periodically ping to ensure connection
+          setInterval(() => {
+            if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+              this.socket.send("ping");
+            }
+          }, 10000);
+        },
+        connectWs() {
+          const loc = window.location;
+          const proto = loc.protocol === "https:" ? "wss:" : "ws:";
+          const wsUrl = `${proto}//${loc.host}/hud/ws`;
+          this.socket = new WebSocket(wsUrl);
+
+          this.socket.onopen = () => {
+            this.connected = true;
+          };
+
+          this.socket.onmessage = (event) => {
+            try {
+              const msg = JSON.parse(event.data);
+              if (msg.type === "snapshot") {
+                this.snapshot = Object.assign({}, this.snapshot, msg.data);
+              } else if (msg.type === "telemetry_event") {
+                this.events.unshift(msg);
+                if (this.events.length > 50) this.events.pop();
+                if (msg.stage_name) this.snapshot.active_stage = msg.stage_name;
+                if (msg.payload && msg.payload.token_budget) {
+                  this.snapshot.token_budget = Object.assign({}, this.snapshot.token_budget, msg.payload.token_budget);
+                }
+                if (msg.payload && msg.payload.raw_persian) {
+                  this.snapshot.bilingual.raw_persian = msg.payload.raw_persian;
+                }
+                if (msg.payload && msg.payload.transpiled_spec) {
+                  this.snapshot.bilingual.transpiled_spec = msg.payload.transpiled_spec;
+                  this.snapshot.bilingual.transpiled = true;
+                }
+              }
+            } catch (err) {
+              // Ignore non-json pong
+            }
+          };
+
+          this.socket.onclose = () => {
+            this.connected = false;
+            setTimeout(() => this.connectWs(), 3000);
+          };
+
+          this.socket.onerror = () => {
+            this.connected = false;
+          };
+        },
+        get circuitColor() {
+          const s = this.snapshot.circuit_breaker.state;
+          if (s === "CLOSED") return "text-emerald-400";
+          if (s === "HALF-OPEN") return "text-amber-400";
+          return "text-red-400";
+        },
+        get budgetTotal() {
+          const b = this.snapshot.token_budget;
+          return (b.system || 0) + (b.contracts || 0) + (b.rag || 0) + (b.history || 0) + (b.prompt || 0) + (b.reserve || 0);
+        },
+        get budgetPercent() {
+          const max = this.snapshot.token_budget.max_context || 8192;
+          return Math.min(100, Math.round((this.budgetTotal / max) * 100));
+        },
+        getBudgetBlockPercent(key) {
+          const max = this.snapshot.token_budget.max_context || 8192;
+          const val = this.snapshot.token_budget[key] || 0;
+          return ((val / max) * 100).toFixed(2);
+        },
+        getStageClasses(stageId) {
+          const active = this.snapshot.active_stage || "";
+          if (active.includes(stageId) || active.toUpperCase().includes(stageId)) {
+            return "bg-indigo-600/30 border-indigo-500 text-indigo-200 shadow-[0_0_12px_rgba(99,102,241,0.5)] scale-105";
+          }
+          return "bg-slate-950 border-slate-800 text-slate-300";
+        },
+        formatTime(iso) {
+          if (!iso) return "";
+          try {
+            return new Date(iso).toLocaleTimeString("en-US", { hour12: false });
+          } catch {
+            return "";
+          }
+        },
+        async triggerSimulatedEvent() {
+          const sample = {
+            event_type: "STAGE_EXECUTED",
+            session_id: "demo-session",
+            stage_name: "S2: PromptTranspiler",
+            payload: {
+              raw_persian: "یک سرویس لاگین در Laravel بنویس که ایمیل و پسورد بگیرد.",
+              transpiled_spec: "Implement Laravel 12 authentication controller method validating email and password with crisp Sanctum token generation.",
+              latency_ms: 240.5,
+              token_budget: {
+                system: 2200,
+                contracts: 420,
+                rag: 680,
+                history: 180,
+                prompt: 45,
+                reserve: 3072,
+                max_context: 8192
+              }
+            }
+          };
+          await fetch("/hud/api/test-event", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(sample)
+          });
+        }
+      }
+    }
+  </script>
+</body>
+</html>
