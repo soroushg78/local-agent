@@ -11,17 +11,19 @@ from typing import Any
 
 from fastapi import WebSocket
 
-from src.ports.outbound.telemetry_port import ITelemetrySink, TelemetryEvent
+from src.domain.value_objects.token_budget import TokenBudget
+from src.ports.outbound.telemetry_port import IHudBroadcaster, TelemetryEvent
 
 logger = logging.getLogger("symphonic.hud.broadcaster")
 
 
-class WebsocketHudBroadcaster(ITelemetrySink):
+class WebsocketHudBroadcaster(IHudBroadcaster):
     """Broadcasts pipeline telemetry events and HUD snapshots to live dashboard clients."""
 
-    def __init__(self) -> None:
+    def __init__(self, token_budget: TokenBudget | None = None) -> None:
         self._active_connections: set[WebSocket] = set()
         self._lock = asyncio.Lock()
+        tb = token_budget or TokenBudget.default_8k()
         self._snapshot: dict[str, Any] = {
             "active_stage": "IDLE",
             "active_session": "none",
@@ -30,14 +32,14 @@ class WebsocketHudBroadcaster(ITelemetrySink):
             "dependency_interceptor": {"active": True, "stubs_served": 0},
             "ast_syntax_guard": {"status": "ARMED", "repairs_count": 0},
             "token_budget": {
-                "system": 2200,
+                "system": tb.block1_system_cap,
                 "contracts": 0,
                 "rag": 0,
                 "history": 0,
                 "prompt": 0,
-                "reserve": 3072,
-                "total_used": 2200,
-                "max_context": 8192,
+                "reserve": tb.output_reserve,
+                "total_used": tb.block1_system_cap,
+                "max_context": tb.total_context,
             },
             "bilingual": {
                 "raw_persian": "",
@@ -57,27 +59,32 @@ class WebsocketHudBroadcaster(ITelemetrySink):
         """Returns the latest system metrics snapshot."""
         return dict(self._snapshot)
 
-    async def register(self, websocket: WebSocket) -> None:
+    async def register(self, websocket: Any) -> None:
         """Registers a new active WebSocket connection and sends the initial snapshot."""
-        await websocket.accept()
+        if hasattr(websocket, "accept"):
+            await websocket.accept()
         async with self._lock:
             self._active_connections.add(websocket)
         logger.info("HUD WebSocket client connected. Active: %d", len(self._active_connections))
         try:
             init_payload = {"type": "snapshot", "data": self.get_snapshot()}
-            await websocket.send_text(json.dumps(init_payload, ensure_ascii=False))
+            if hasattr(websocket, "send_text"):
+                await websocket.send_text(json.dumps(init_payload, ensure_ascii=False))
         except Exception as exc:
             logger.warning("Failed to send initial snapshot to HUD client: %s", exc)
 
-    async def unregister(self, websocket: WebSocket) -> None:
+    async def unregister(self, websocket: Any) -> None:
         """Safely removes a disconnected WebSocket client."""
         async with self._lock:
             self._active_connections.discard(websocket)
         logger.info("HUD WebSocket client disconnected. Active: %d", len(self._active_connections))
 
     async def emit(self, event: TelemetryEvent) -> None:
-        """Processes a TelemetryEvent, updates snapshot state, and broadcasts to clients."""
-        self._update_snapshot(event)
+        """Atomically updates snapshot state and broadcasts to active clients."""
+        async with self._lock:
+            self._update_snapshot(event)
+            targets = list(self._active_connections)
+
         message = {
             "type": "telemetry_event",
             "event_type": event.event_type,
@@ -86,17 +93,14 @@ class WebsocketHudBroadcaster(ITelemetrySink):
             "payload": dict(event.payload),
             "timestamp": event.timestamp.isoformat(),
         }
-        await self._broadcast_json(message)
+        await self._broadcast_json(message, targets)
 
     async def flush(self) -> None:
         """No-op for WebSocket broadcasting as events are delivered in real-time."""
         pass
 
-    async def _broadcast_json(self, data: Mapping[str, Any]) -> None:
-        """Broadcasts a JSON-serializable message to all active clients."""
-        async with self._lock:
-            targets = list(self._active_connections)
-
+    async def _broadcast_json(self, data: Mapping[str, Any], targets: list[WebSocket]) -> None:
+        """Broadcasts a JSON-serializable message to all target clients."""
         if not targets:
             return
 

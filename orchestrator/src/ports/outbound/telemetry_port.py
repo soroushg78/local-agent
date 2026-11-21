@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,4 +35,21 @@ class ITelemetrySink(Protocol):
 
     async def flush(self) -> None:
         """Flushes any buffered spans or events before shutdown."""
+        ...
+
+
+@runtime_checkable
+class IHudBroadcaster(ITelemetrySink, Protocol):
+    """Port interface for live WebSocket broadcasting and dashboard metrics snapshots."""
+
+    def get_snapshot(self) -> dict[str, Any]:
+        """Returns the current aggregated dashboard snapshot."""
+        ...
+
+    async def register(self, websocket: Any) -> None:
+        """Registers an active client connection."""
+        ...
+
+    async def unregister(self, websocket: Any) -> None:
+        """Unregisters a disconnected client connection."""
         ...

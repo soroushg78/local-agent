@@ -12,8 +12,10 @@ from src.config.settings import AppSettings
 from src.domain.value_objects.token_budget import TokenBudget
 from src.ports.outbound.llm_provider_port import ILLMProvider
 from src.ports.outbound.prompt_transpiler_port import IPromptTranspiler
+from src.ports.outbound.telemetry_port import IHudBroadcaster, ITelemetrySink
 from src.ports.outbound.tokenizer_port import ITokenizer
 
+# WARNING: Singleton instance intended for single-worker deployment (-np 1 / uvicorn single-worker).
 _GLOBAL_CONTAINER: AppContainer | None = None
 
 
@@ -40,8 +42,8 @@ class AppContainer:
     llm_provider: ILLMProvider
     tokenizer: ITokenizer
     prompt_transpiler: IPromptTranspiler
-    hud_broadcaster: WebsocketHudBroadcaster = field(default_factory=WebsocketHudBroadcaster)
-    phoenix_sink: PhoenixOtelAdapter = field(
+    hud_broadcaster: IHudBroadcaster = field(default_factory=WebsocketHudBroadcaster)
+    phoenix_sink: ITelemetrySink = field(
         default_factory=lambda: PhoenixOtelAdapter(enabled=False)
     )
     _llama_adapter: LlamaCppAdapter | None = None
@@ -50,6 +52,7 @@ class AppContainer:
     def build(cls, settings: AppSettings | None = None) -> AppContainer:
         """Instantiates and wires all Ports and Adapters from AppSettings."""
         cfg = settings or AppSettings()
+        budget = TokenBudget.for_context_window(cfg.llama_context_size)
         llama_adapter = LlamaCppAdapter(
             base_url=cfg.llama_server_url,
             model_name=cfg.llama_model_filename,
@@ -59,14 +62,14 @@ class AppContainer:
             llm_provider=llama_adapter,
             max_tokens=cfg.transpiler_max_tokens,
         )
-        broadcaster = WebsocketHudBroadcaster()
+        broadcaster = WebsocketHudBroadcaster(token_budget=budget)
         phoenix = PhoenixOtelAdapter(
             endpoint=cfg.otel_exporter_otlp_endpoint,
             service_name="symphonic-orchestrator",
         )
         return cls(
             settings=cfg,
-            token_budget=TokenBudget.for_context_window(cfg.llama_context_size),
+            token_budget=budget,
             llm_provider=llama_adapter,
             tokenizer=llama_adapter,
             prompt_transpiler=transpiler,

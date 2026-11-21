@@ -10,8 +10,7 @@ from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from src.adapters.telemetry.websocket_hud_broadcaster import WebsocketHudBroadcaster
-from src.ports.outbound.telemetry_port import TelemetryEvent
+from src.ports.outbound.telemetry_port import IHudBroadcaster, TelemetryEvent
 
 logger = logging.getLogger("symphonic.hud.router")
 
@@ -29,8 +28,8 @@ class TestEventDTO(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
-def get_broadcaster() -> WebsocketHudBroadcaster:
-    """Dependency provider for WebsocketHudBroadcaster from container."""
+def get_broadcaster() -> IHudBroadcaster:
+    """Dependency provider for IHudBroadcaster from container."""
     from src.config.container import get_container
 
     return get_container().hud_broadcaster
@@ -51,13 +50,12 @@ async def serve_hud_dashboard() -> HTMLResponse:
 @hud_router.websocket("/hud/ws")
 async def hud_websocket_endpoint(
     websocket: WebSocket,
-    broadcaster: WebsocketHudBroadcaster = Depends(get_broadcaster),
+    broadcaster: IHudBroadcaster = Depends(get_broadcaster),
 ) -> None:
     """Live WebSocket feed streaming telemetry events and metric snapshots to the HUD."""
     await broadcaster.register(websocket)
     try:
         while True:
-            # Keep connection alive; process any client pings
             data = await websocket.receive_text()
             if data == "ping":
                 await websocket.send_text("pong")
@@ -70,7 +68,7 @@ async def hud_websocket_endpoint(
 
 @hud_router.get("/hud/api/snapshot")
 async def get_hud_snapshot(
-    broadcaster: WebsocketHudBroadcaster = Depends(get_broadcaster),
+    broadcaster: IHudBroadcaster = Depends(get_broadcaster),
 ) -> JSONResponse:
     """Returns the current aggregated metrics snapshot."""
     return JSONResponse(content=broadcaster.get_snapshot())
@@ -79,7 +77,7 @@ async def get_hud_snapshot(
 @hud_router.post("/hud/api/test-event")
 async def emit_test_event(
     dto: TestEventDTO,
-    broadcaster: WebsocketHudBroadcaster = Depends(get_broadcaster),
+    broadcaster: IHudBroadcaster = Depends(get_broadcaster),
 ) -> dict[str, str]:
     """Test hook to emit a mock telemetry event directly into the HUD WebSocket stream."""
     event = TelemetryEvent(
