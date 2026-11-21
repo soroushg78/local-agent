@@ -1,0 +1,21 @@
+{
+  "apiProvider": "openai-compatible",
+  "openAiBaseUrl": "http://localhost:8000/v1",
+  "openAiApiKey": "symphonic-local",
+  "openAiModelId": "symphonic-qwen2.5-coder-7b",
+  "modelTemperature": 0.2,
+  "modelMaxTokens": 2048,
+  "modelContextWindow": 12288,
+  "stream": true,
+  "customInstructions": "You are connected to the Symphonic Local Agentic Orchestrator. You operate on an 8GB RAM, 6GB VRAM hardware envelope with deterministic KV-cache alignment and AST-validated streaming code generation.",
+  "symphonic": {
+    "hudUrl": "http://localhost:8000/hud",
+    "telemetryUrl": "http://localhost:6006",
+    "falkordbGraphUi": "http://localhost:3000",
+    "adminEndpoints": {
+      "indexWorkspace": "http://localhost:8000/admin/index-workspace",
+      "ingestDocs": "http://localhost:8000/admin/ingest-docs",
+      "clearCache": "http://localhost:8000/admin/clear-cache"
+    }
+  }
+}

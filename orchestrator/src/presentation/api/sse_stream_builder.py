@@ -1,0 +1,129 @@
+"""SSE streaming and Circuit Breaker response builders for OpenAI API."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+import time
+import uuid
+
+from fastapi.responses import JSONResponse, StreamingResponse
+
+from src.application.stream.ast_stream_guard import HybridAstStreamGuard
+from src.domain.entities.chat_message import ChatMessage
+from src.ports.outbound.llm_provider_port import ILLMProvider, LLMGenerationConfig
+from src.presentation.schemas.openai_DTOs import (
+    ChatCompletionChoice,
+    ChatCompletionChoiceMessage,
+    ChatCompletionChunk,
+    ChatCompletionChunkChoice,
+    ChatCompletionChunkDelta,
+    ChatCompletionResponse,
+    ChatCompletionUsage,
+)
+
+CIRCUIT_BREAKER_INTERVENTION_TEXT = (
+    "<ask_followup_question>\n"
+    "<question>I detected repetitive action loops without progress. "
+    "How would you like me to proceed?</question>\n"
+    "</ask_followup_question>"
+)
+
+
+def build_circuit_breaker_json(model_id: str) -> JSONResponse:
+    """Builds an OpenAI-compatible JSON completion response when circuit breaker trips."""
+    response_body = ChatCompletionResponse(
+        model=model_id,
+        choices=[ChatCompletionChoice(message=ChatCompletionChoiceMessage(content=CIRCUIT_BREAKER_INTERVENTION_TEXT))],
+        usage=ChatCompletionUsage(prompt_tokens=15, completion_tokens=30, total_tokens=45),
+    )
+    return JSONResponse(
+        content=response_body.model_dump(),
+        headers={"X-Symphonic-Circuit-Breaker": "tripped"},
+    )
+
+
+async def _stream_circuit_breaker_generator(model_id: str) -> AsyncIterator[str]:
+    completion_id = f"chatcmpl-cb-{uuid.uuid4().hex[:16]}"
+    created = int(time.time())
+    first_chunk = ChatCompletionChunk(
+        id=completion_id,
+        created=created,
+        model=model_id,
+        choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(role="assistant"))],
+    )
+    yield f"data: {first_chunk.model_dump_json(exclude_none=True)}\n\n"
+
+    chunk = ChatCompletionChunk(
+        id=completion_id,
+        created=created,
+        model=model_id,
+        choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(content=CIRCUIT_BREAKER_INTERVENTION_TEXT))],
+    )
+    yield f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
+
+    end_chunk = ChatCompletionChunk(
+        id=completion_id,
+        created=created,
+        model=model_id,
+        choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(), finish_reason="stop")],
+    )
+    yield f"data: {end_chunk.model_dump_json(exclude_none=True)}\n\n"
+    yield "data: [DONE]\n\n"
+
+
+def build_circuit_breaker_stream(model_id: str) -> StreamingResponse:
+    """Builds an SSE streaming response when circuit breaker trips."""
+    return StreamingResponse(
+        _stream_circuit_breaker_generator(model_id),
+        media_type="text/event-stream",
+        headers={"X-Symphonic-Circuit-Breaker": "tripped"},
+    )
+
+
+async def stream_openai_sse(
+    llm_provider: ILLMProvider,
+    messages: list[ChatMessage],
+    config: LLMGenerationConfig,
+    model_id: str,
+    stream_guard: HybridAstStreamGuard | None = None,
+) -> AsyncIterator[str]:
+    """Streams LLM tokens via SSE, intercepting code blocks with AST validation and micro-repair."""
+    completion_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
+    created = int(time.time())
+    first_chunk = ChatCompletionChunk(
+        id=completion_id,
+        created=created,
+        model=model_id,
+        choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(role="assistant"))],
+    )
+    yield f"data: {first_chunk.model_dump_json(exclude_none=True)}\n\n"
+
+    raw_stream = llm_provider.stream_chat(messages, config=config)
+    guarded_stream = stream_guard.intercept_stream(raw_stream) if stream_guard is not None else raw_stream
+
+    try:
+        async for token_delta in guarded_stream:
+            chunk = ChatCompletionChunk(
+                id=completion_id,
+                created=created,
+                model=model_id,
+                choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(content=token_delta))],
+            )
+            yield f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
+    except Exception as exc:
+        err_chunk = ChatCompletionChunk(
+            id=completion_id,
+            created=created,
+            model=model_id,
+            choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(content=f"\n[Error: {exc}]"))],
+        )
+        yield f"data: {err_chunk.model_dump_json(exclude_none=True)}\n\n"
+
+    end_chunk = ChatCompletionChunk(
+        id=completion_id,
+        created=created,
+        model=model_id,
+        choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(), finish_reason="stop")],
+    )
+    yield f"data: {end_chunk.model_dump_json(exclude_none=True)}\n\n"
+    yield "data: [DONE]\n\n"

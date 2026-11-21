@@ -2,24 +2,25 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-import time
 import urllib.parse
 import uuid
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from src.application.context.pipeline_context import PipelineContext
 from src.config.container import AppContainer
 from src.domain.entities.chat_message import ChatMessage, MessageRole
-from src.domain.exceptions.domain_exceptions import TranspilationError
+from src.domain.exceptions.domain_exceptions import CircuitOpenError, TranspilationError
 from src.ports.outbound.llm_provider_port import LLMGenerationConfig
+from src.presentation.api.sse_stream_builder import (
+    build_circuit_breaker_json,
+    build_circuit_breaker_stream,
+    stream_openai_sse,
+)
 from src.presentation.schemas.openai_DTOs import (
     ChatCompletionChoice,
     ChatCompletionChoiceMessage,
-    ChatCompletionChunk,
-    ChatCompletionChunkChoice,
-    ChatCompletionChunkDelta,
     ChatCompletionRequest,
     ChatCompletionResponse,
     ChatCompletionUsage,
@@ -82,12 +83,36 @@ async def list_models(request: Request) -> ModelListResponse:
 
 @router.post("/chat/completions", response_model=None)
 async def chat_completions(payload: ChatCompletionRequest, request: Request) -> StreamingResponse | JSONResponse:
-    """OpenAI-compatible chat completion endpoint with Persian transpilation & SSE."""
+    """OpenAI-compatible chat completion endpoint with 9-stage pipeline, AST guard, & SSE."""
     container = _get_container(request)
     domain_msgs, was_transpiled, english_spec, raw_prompt = await _prepare_messages(payload, container)
     gen_config = _build_gen_config(payload, container)
     model_id = payload.model or container.settings.served_model_name
     session_id = request.headers.get("x-session-id") or request.headers.get("x-request-id") or uuid.uuid4().hex[:8]
+
+    if container.pipeline_stages:
+        ctx = PipelineContext.create_initial(
+            session_id=session_id,
+            raw_prompt=raw_prompt,
+            messages=domain_msgs,
+            token_budget=container.token_budget,
+            temperature=payload.temperature if payload.temperature is not None else 0.2,
+        )
+        try:
+            for stage in container.pipeline_stages:
+                ctx = await stage.execute(ctx)
+            domain_msgs = ctx.messages
+            was_transpiled = ctx.was_transpiled
+            english_spec = ctx.transpiled_prompt if was_transpiled else english_spec
+            gen_config = LLMGenerationConfig(
+                temperature=ctx.temperature,
+                max_tokens=gen_config.max_tokens,
+                stop_sequences=gen_config.stop_sequences,
+            )
+        except CircuitOpenError:
+            if payload.stream:
+                return build_circuit_breaker_stream(model_id)
+            return build_circuit_breaker_json(model_id)
 
     try:
         prompt_tokens = await container.tokenizer.count_messages_tokens(domain_msgs)
@@ -110,7 +135,17 @@ async def chat_completions(payload: ChatCompletionRequest, request: Request) -> 
     )
 
     if payload.stream:
-        return StreamingResponse(_stream_sse_response(container, domain_msgs, gen_config, model_id), media_type="text/event-stream", headers=headers)
+        return StreamingResponse(
+            stream_openai_sse(
+                llm_provider=container.llm_provider,
+                messages=domain_msgs,
+                config=gen_config,
+                model_id=model_id,
+                stream_guard=container.stream_guard,
+            ),
+            media_type="text/event-stream",
+            headers=headers,
+        )
 
     try:
         reply_text = await container.llm_provider.complete(domain_msgs, config=gen_config)
@@ -124,22 +159,3 @@ async def chat_completions(payload: ChatCompletionRequest, request: Request) -> 
         usage=ChatCompletionUsage(prompt_tokens=prompt_tokens, completion_tokens=completion_tokens, total_tokens=prompt_tokens + completion_tokens),
     )
     return JSONResponse(content=response_body.model_dump(), headers=headers)
-
-
-async def _stream_sse_response(container: AppContainer, messages: list[ChatMessage], config: LLMGenerationConfig, model_id: str) -> AsyncIterator[str]:
-    completion_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
-    created = int(time.time())
-    first_chunk = ChatCompletionChunk(id=completion_id, created=created, model=model_id, choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(role="assistant"))])
-    yield f"data: {first_chunk.model_dump_json(exclude_none=True)}\n\n"
-
-    try:
-        async for token_delta in container.llm_provider.stream_chat(messages, config=config):
-            chunk = ChatCompletionChunk(id=completion_id, created=created, model=model_id, choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(content=token_delta))])
-            yield f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
-    except Exception as exc:
-        err_chunk = ChatCompletionChunk(id=completion_id, created=created, model=model_id, choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(content=f"\n[Error: {exc}]"))])
-        yield f"data: {err_chunk.model_dump_json(exclude_none=True)}\n\n"
-
-    end_chunk = ChatCompletionChunk(id=completion_id, created=created, model=model_id, choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(), finish_reason="stop")])
-    yield f"data: {end_chunk.model_dump_json(exclude_none=True)}\n\n"
-    yield "data: [DONE]\n\n"

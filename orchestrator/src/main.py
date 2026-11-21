@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 
 from src.config.container import AppContainer, set_container
 from src.config.settings import AppSettings
+from src.presentation.api.admin_router import router as admin_router
 from src.presentation.api.v1_openai_router import router as openai_v1_router
 from src.presentation.hud.hud_router import hud_router
 
@@ -53,6 +54,7 @@ def create_app(container: AppContainer | None = None) -> FastAPI:
     )
 
     application.include_router(openai_v1_router)
+    application.include_router(admin_router)
     application.include_router(hud_router)
 
     @application.get("/health", tags=["Health"])
@@ -62,7 +64,7 @@ def create_app(container: AppContainer | None = None) -> FastAPI:
             content={
                 "status": "healthy",
                 "service": "orchestrator",
-                "phase": "phase_4_cockpit_hud_and_telemetry",
+                "phase": "phase_12_e2e_integration",
                 "model": settings.served_model_name,
                 "context_size": settings.llama_context_size,
                 "hud_url": "/hud",

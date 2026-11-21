@@ -1,0 +1,32 @@
+{
+  "models": [
+    {
+      "title": "Symphonic Orchestrator (Qwen2.5-Coder-7B)",
+      "provider": "openai",
+      "model": "symphonic-qwen2.5-coder-7b",
+      "apiBase": "http://localhost:8000/v1",
+      "apiKey": "symphonic-local",
+      "contextLength": 12288
+    }
+  ],
+  "tabAutocompleteModel": {
+    "title": "Symphonic Tab Autocomplete",
+    "provider": "openai",
+    "model": "symphonic-qwen2.5-coder-7b",
+    "apiBase": "http://localhost:8000/v1",
+    "apiKey": "symphonic-local"
+  },
+  "customCommands": [
+    {
+      "name": "indexWorkspace",
+      "prompt": "Index current workspace contracts via /admin/index-workspace",
+      "description": "Trigger Symphonic Black-Box AST Workspace Indexing"
+    },
+    {
+      "name": "ingestDocs",
+      "prompt": "Ingest technical documentation into Symphonic Hybrid RAG via /admin/ingest-docs",
+      "description": "Trigger Symphonic Vector Ingestion"
+    }
+  ],
+  "allowAnonymousTelemetry": false
+}

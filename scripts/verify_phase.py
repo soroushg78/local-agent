@@ -1744,9 +1744,166 @@ def run_phase11_checks() -> bool:
     return False
 
 
+def run_phase12_checks() -> bool:
+    """Runs Phase 12 Test Gate: E2E Integration, Admin Router, & IDE Configs."""
+    print(f"\n{BOLD}{CYAN}================================================================={RESET}")
+    print(f"{BOLD}{CYAN}🏛️  Symphonic Orchestrator - Phase 12 E2E Integration & IDE Configs Gate{RESET}")
+    print(f"{BOLD}{CYAN}================================================================={RESET}\n")
+
+    all_passed = True
+
+    # 1. Integration tests via pytest
+    print(f"{BOLD}[1/5] Running Phase 12 Integration Tests (pytest)...{RESET}")
+    rc, out = _exec_check(
+        [
+            "docker",
+            "exec",
+            "symphonic-orchestrator",
+            "pytest",
+            "-v",
+            "tests/presentation/test_phase12_admin_and_ide.py",
+            "tests/presentation/test_phase12_e2e_pipeline.py",
+        ],
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-v",
+            "-c",
+            "orchestrator/pyproject.toml",
+            "orchestrator/tests/presentation/test_phase12_admin_and_ide.py",
+            "orchestrator/tests/presentation/test_phase12_e2e_pipeline.py",
+        ],
+    )
+    print(out.rstrip())
+    print()
+    if rc != 0:
+        all_passed = False
+
+    # 2. Strict type checking via mypy
+    print(f"{BOLD}[2/5] Running Strict Type Check (mypy --strict)...{RESET}")
+    rc, out = _exec_check(
+        [
+            "docker",
+            "exec",
+            "symphonic-orchestrator",
+            "mypy",
+            "--strict",
+            "src/config/pipeline_factory.py",
+            "src/presentation/api/sse_stream_builder.py",
+            "src/presentation/api/admin_router.py",
+            "src/config/container.py",
+            "src/presentation/api/v1_openai_router.py",
+            "src/main.py",
+            "tests/presentation/phase12_helpers.py",
+            "tests/presentation/test_phase12_admin_and_ide.py",
+            "tests/presentation/test_phase12_e2e_pipeline.py",
+        ],
+        [
+            sys.executable,
+            "-m",
+            "mypy",
+            "--strict",
+            "--config-file",
+            "orchestrator/pyproject.toml",
+            "orchestrator/src/config/pipeline_factory.py",
+            "orchestrator/src/presentation/api/sse_stream_builder.py",
+            "orchestrator/src/presentation/api/admin_router.py",
+            "orchestrator/src/config/container.py",
+            "orchestrator/src/presentation/api/v1_openai_router.py",
+            "orchestrator/src/main.py",
+            "orchestrator/tests/presentation/phase12_helpers.py",
+            "orchestrator/tests/presentation/test_phase12_admin_and_ide.py",
+            "orchestrator/tests/presentation/test_phase12_e2e_pipeline.py",
+        ],
+    )
+    print(out.rstrip())
+    print()
+    if rc != 0:
+        all_passed = False
+
+    # 3. Check line counts of Phase 12 files (<= 200 lines guard)
+    print(f"{BOLD}[3/5] Verifying Strict SRP File Line Limits (<= 200 lines)...{RESET}")
+    phase12_files = [
+        "orchestrator/src/config/pipeline_factory.py",
+        "orchestrator/src/presentation/api/sse_stream_builder.py",
+        "orchestrator/src/presentation/api/admin_router.py",
+        "orchestrator/src/config/container.py",
+        "orchestrator/src/presentation/api/v1_openai_router.py",
+        "orchestrator/src/main.py",
+        "orchestrator/tests/presentation/phase12_helpers.py",
+        "orchestrator/tests/presentation/test_phase12_admin_and_ide.py",
+        "orchestrator/tests/presentation/test_phase12_e2e_pipeline.py",
+    ]
+    srp_ok = True
+    for file_path in phase12_files:
+        full_path = os.path.abspath(file_path)
+        if not os.path.exists(full_path):
+            print(f"  {RED}Missing file: {file_path}{RESET}")
+            srp_ok = False
+            continue
+        with open(full_path, "r", encoding="utf-8") as f:
+            lines = len(f.readlines())
+        status = f"{GREEN}PASS{RESET}" if lines <= 200 else f"{RED}FAIL (>200){RESET}"
+        print(f"  • {file_path:<74} -> {lines:>3} lines [{status}]")
+        if lines > 200:
+            srp_ok = False
+    print()
+    if not srp_ok:
+        all_passed = False
+
+    # 4. Verify IDE configuration files
+    print(f"{BOLD}[4/5] Verifying IDE Configuration Files (Roo Code & Continue)...{RESET}")
+    try:
+        roo_path = os.path.abspath("roo_code_settings.json")
+        cont_path = os.path.abspath("continue_config.json")
+        if not os.path.exists(roo_path):
+            print(f"  {RED}Missing roo_code_settings.json{RESET}")
+            all_passed = False
+        else:
+            with open(roo_path, "r", encoding="utf-8") as f:
+                roo_data = json.load(f)
+            assert roo_data.get("openAiBaseUrl") == "http://localhost:8000/v1"
+            assert roo_data.get("openAiModelId") == "symphonic-qwen2.5-coder-7b"
+            print(f"  • roo_code_settings.json -> [{GREEN}VALID{RESET}] (Target: {roo_data['openAiBaseUrl']})")
+
+        if not os.path.exists(cont_path):
+            print(f"  {RED}Missing continue_config.json{RESET}")
+            all_passed = False
+        else:
+            with open(cont_path, "r", encoding="utf-8") as f:
+                cont_data = json.load(f)
+            assert cont_data["models"][0]["apiBase"] == "http://localhost:8000/v1"
+            assert cont_data["models"][0]["model"] == "symphonic-qwen2.5-coder-7b"
+            print(f"  • continue_config.json  -> [{GREEN}VALID{RESET}] (Target: {cont_data['models'][0]['apiBase']})")
+    except Exception as exc:
+        print(f"  {RED}IDE config verification failed: {exc}{RESET}")
+        all_passed = False
+    print()
+
+    # 5. Full regression across entire codebase
+    print(f"{BOLD}[5/5] Running Full Project Test Suite (All 12 Phases)...{RESET}")
+    rc, out = _exec_check(
+        ["docker", "exec", "symphonic-orchestrator", "pytest", "-v"],
+        [sys.executable, "-m", "pytest", "-v", "-c", "orchestrator/pyproject.toml"],
+    )
+    print(out.rstrip())
+    print()
+    if rc != 0:
+        all_passed = False
+
+    print(f"{BOLD}================================================================={RESET}")
+    if all_passed:
+        print(f"{BOLD}{GREEN}🎉 PHASE 12 END-TO-END INTEGRATION & IDE CONFIGS: ALL CHECKS PASSED!{RESET}")
+        print(f"{BOLD}{GREEN}🏛️  SYMPHONIC LOCAL AGENTIC ORCHESTRATOR IS 100% COMPLETE!{RESET}")
+        return True
+    print(f"{BOLD}{RED}❌ PHASE 12 FAILED: Review output above.{RESET}")
+    return False
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Symphonic Phase Verification Runner")
-    parser.add_argument("--phase", type=int, default=1, help="Phase number to verify (implemented: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)")
+    parser.add_argument("--phase", type=int, default=1, help="Phase number to verify (implemented: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)")
     parser.add_argument("--wait", type=int, default=0, help="Wait N seconds for services to become ready")
     parser.add_argument("--interval", type=int, default=5, help="Polling interval when waiting")
     args = parser.parse_args()
@@ -1771,6 +1928,8 @@ def main() -> None:
         sys.exit(0 if run_phase10_checks() else 1)
     if args.phase == 11:
         sys.exit(0 if run_phase11_checks() else 1)
+    if args.phase == 12:
+        sys.exit(0 if run_phase12_checks() else 1)
 
     if args.phase != 1:
         print(f"{YELLOW}Verification for Phase {args.phase} will be registered when Phase {args.phase} is implemented.{RESET}")
