@@ -569,9 +569,484 @@ def run_phase4_checks() -> bool:
     return False
 
 
+def run_phase5_checks() -> bool:
+    """Runs Phase 5 Test Gate: Core Pipeline & Stages 1-3 (pytest, mypy, SRP line counts, E2E pipeline)."""
+    print(f"\n{BOLD}{CYAN}================================================================={RESET}")
+    print(f"{BOLD}{CYAN}🏛️  Symphonic Orchestrator - Phase 5 Core Pipeline & Stages 1-3{RESET}")
+    print(f"{BOLD}{CYAN}================================================================={RESET}\n")
+
+    all_passed = True
+
+    # 1. Unit & Stage tests via pytest
+    print(f"{BOLD}[1/4] Running Phase 5 Unit Tests (pytest)...{RESET}")
+    rc, out = _exec_check(
+        ["docker", "exec", "symphonic-orchestrator", "pytest", "-v", "tests/application/test_phase5_pipeline.py"],
+        [sys.executable, "-m", "pytest", "-v", "orchestrator/tests/application/test_phase5_pipeline.py"],
+    )
+    print(out.rstrip())
+    print()
+    if rc != 0:
+        all_passed = False
+
+    # 2. Strict type checking via mypy
+    print(f"{BOLD}[2/4] Running Strict Type Check (mypy --strict)...{RESET}")
+    rc, out = _exec_check(
+        ["docker", "exec", "symphonic-orchestrator", "mypy", "--strict", "src/application/context", "src/application/stages"],
+        [
+            sys.executable,
+            "-m",
+            "mypy",
+            "--strict",
+            "--config-file",
+            "orchestrator/pyproject.toml",
+            "orchestrator/src/application/context",
+            "orchestrator/src/application/stages",
+            "orchestrator/tests/application/test_phase5_pipeline.py",
+        ],
+    )
+    print(out.rstrip())
+    print()
+    if rc != 0:
+        all_passed = False
+
+    # 3. Check line counts of Phase 5 files (<= 200 lines guard)
+    print(f"{BOLD}[3/4] Verifying Strict SRP File Line Limits (<= 200 lines)...{RESET}")
+    phase5_files = [
+        "orchestrator/src/application/context/pipeline_context.py",
+        "orchestrator/src/application/stages/s1_history_sanitizer.py",
+        "orchestrator/src/application/stages/s2_prompt_transpiler.py",
+        "orchestrator/src/application/stages/s3_intent_router.py",
+        "orchestrator/tests/application/test_phase5_pipeline.py",
+    ]
+    srp_ok = True
+    for file_path in phase5_files:
+        full_path = os.path.abspath(file_path)
+        if not os.path.exists(full_path):
+            print(f"  {RED}Missing file: {file_path}{RESET}")
+            srp_ok = False
+            continue
+        with open(full_path, "r", encoding="utf-8") as f:
+            lines = len(f.readlines())
+        status = f"{GREEN}PASS{RESET}" if lines <= 200 else f"{RED}FAIL (>200){RESET}"
+        print(f"  • {file_path:<55} -> {lines:>3} lines [{status}]")
+        if lines > 200:
+            srp_ok = False
+    print()
+    if not srp_ok:
+        all_passed = False
+
+    # 4. End-to-end stage chaining verification
+    print(f"{BOLD}[4/4] Verifying End-to-End Pipeline Stage Chaining (S1 -> S2 -> S3)...{RESET}")
+    try:
+        sys.path.insert(0, os.path.abspath("orchestrator"))
+        import asyncio
+        from src.application.context.pipeline_context import PipelineContext
+        from src.application.stages.s1_history_sanitizer import IdeHistorySanitizerStage
+        from src.application.stages.s2_prompt_transpiler import BilingualPromptTranspilerStage
+        from src.application.stages.s3_intent_router import SemanticIntentRouterStage
+        from src.domain.entities.chat_message import ChatMessage, MessageRole
+        from src.domain.value_objects.intent_type import IntentType, TechStack
+        from src.ports.outbound.prompt_transpiler_port import IPromptTranspiler, TranspiledPrompt
+
+        class _VerifyTranspiler(IPromptTranspiler):
+            async def transpile(self, raw_prompt: str) -> TranspiledPrompt:
+                return TranspiledPrompt(raw_prompt, "Fix JWT authentication timeout in auth.go:42", was_translated=True, detected_language="fa")
+
+        async def _test_chain() -> bool:
+            s1 = IdeHistorySanitizerStage()
+            s2 = BilingualPromptTranspilerStage(_VerifyTranspiler())
+            s3 = SemanticIntentRouterStage()
+
+            long_dump = "\n".join([f"line_{i} = {i}" for i in range(50)])
+            persian = "احراز هویت JWT را در auth.go درست کن"
+            messages = [
+                ChatMessage(role=MessageRole.SYSTEM, content="System initialized"),
+                ChatMessage(role=MessageRole.ASSISTANT, content=f'<read_file_result path="auth.go">\n{long_dump}\n</read_file_result>'),
+                ChatMessage(role=MessageRole.USER, content=persian),
+            ]
+            ctx = PipelineContext.create_initial("verify-e2e", persian, messages=messages)
+
+            ctx = await s1.execute(ctx)
+            if not ctx.history_sanitized or "[File content compacted: auth.go (50 lines)]" not in ctx.messages[1].content:
+                return False
+
+            ctx = await s2.execute(ctx)
+            if not ctx.was_transpiled or "auth.go:42" not in ctx.transpiled_prompt:
+                return False
+
+            ctx = await s3.execute(ctx)
+            if ctx.intent != IntentType.DIRECT_EDIT or "auth.go" not in ctx.target_files or TechStack.GOLANG not in ctx.active_stacks:
+                return False
+
+            return True
+
+        chain_ok = asyncio.run(_test_chain())
+        print(f"  • E2E Pipeline Chaining (S1 -> S2 -> S3)   -> [{'PASS' if chain_ok else 'FAIL'}]")
+        if not chain_ok:
+            all_passed = False
+    except Exception as exc:
+        print(f"  {RED}Pipeline verification failed: {exc}{RESET}")
+        all_passed = False
+
+    print()
+    print(f"{BOLD}================================================================={RESET}")
+    if all_passed:
+        print(f"{BOLD}{GREEN}✅ PHASE 5 CORE PIPELINE & STAGES 1-3: ALL CHECKS PASSED!{RESET}")
+        return True
+    print(f"{BOLD}{RED}❌ PHASE 5 FAILED: Review output above.{RESET}")
+    return False
+
+
+def run_phase6_checks() -> bool:
+    """Runs Phase 6 Test Gate: Black-Box Contract Extraction & Graph Storage."""
+    print(f"\n{BOLD}{CYAN}================================================================={RESET}")
+    print(f"{BOLD}{CYAN}🏛️  Symphonic Orchestrator - Phase 6 Contract Extraction & Graph Gate{RESET}")
+    print(f"{BOLD}{CYAN}================================================================={RESET}\n")
+
+    all_passed = True
+
+    # 1. Unit & Adapter tests via pytest
+    print(f"{BOLD}[1/4] Running Phase 6 Unit & Adapter Tests (pytest)...{RESET}")
+    test_files = [
+        "orchestrator/tests/adapters/test_phase6_parser.py",
+        "orchestrator/tests/adapters/test_phase6_graph.py",
+    ]
+    docker_test_files = ["tests/adapters/" + os.path.basename(f) for f in test_files]
+    rc, out = _exec_check(
+        ["docker", "exec", "symphonic-orchestrator", "pytest", "-v"] + docker_test_files,
+        [sys.executable, "-m", "pytest", "-v"] + test_files,
+    )
+    print(out.rstrip())
+    print()
+    if rc != 0:
+        all_passed = False
+
+    # 2. Strict type checking via mypy
+    print(f"{BOLD}[2/4] Running Strict Type Check (mypy --strict)...{RESET}")
+    rc, out = _exec_check(
+        [
+            "docker",
+            "exec",
+            "symphonic-orchestrator",
+            "mypy",
+            "--strict",
+            "src/adapters/parser",
+            "src/adapters/graph_and_state",
+            "src/application/services",
+        ],
+        [
+            sys.executable,
+            "-m",
+            "mypy",
+            "--strict",
+            "--config-file",
+            "orchestrator/pyproject.toml",
+            "orchestrator/src/adapters/parser",
+            "orchestrator/src/adapters/graph_and_state",
+            "orchestrator/src/application/services",
+            "orchestrator/tests/adapters/test_phase6_parser.py",
+            "orchestrator/tests/adapters/test_phase6_graph.py",
+        ],
+    )
+    print(out.rstrip())
+    print()
+    if rc != 0:
+        all_passed = False
+
+    # 3. Check line counts of Phase 6 files (<= 200 lines guard)
+    print(f"{BOLD}[3/4] Verifying Strict SRP File Line Limits (<= 200 lines)...{RESET}")
+    phase6_files = [
+        "orchestrator/src/adapters/parser/ast_utils.py",
+        "orchestrator/src/adapters/parser/go_extractor.py",
+        "orchestrator/src/adapters/parser/php_extractor.py",
+        "orchestrator/src/adapters/parser/ts_extractor.py",
+        "orchestrator/src/adapters/parser/treesitter_adapter.py",
+        "orchestrator/src/adapters/graph_and_state/contract_serializer.py",
+        "orchestrator/src/adapters/graph_and_state/in_memory_graph_store.py",
+        "orchestrator/src/adapters/graph_and_state/falkordb_graph_adapter.py",
+        "orchestrator/src/application/services/workspace_indexer_service.py",
+        "orchestrator/tests/adapters/test_phase6_parser.py",
+        "orchestrator/tests/adapters/test_phase6_graph.py",
+    ]
+
+    srp_ok = True
+    for file_path in phase6_files:
+        full_path = os.path.abspath(file_path)
+        if not os.path.exists(full_path):
+            print(f"  {RED}Missing file: {file_path}{RESET}")
+            srp_ok = False
+            continue
+        with open(full_path, "r", encoding="utf-8") as f:
+            lines = len(f.readlines())
+        status = f"{GREEN}PASS{RESET}" if lines <= 200 else f"{RED}FAIL (>200){RESET}"
+        print(f"  • {file_path:<68} -> {lines:>3} lines [{status}]")
+        if lines > 200:
+            srp_ok = False
+    print()
+    if not srp_ok:
+        all_passed = False
+
+    # 4. End-to-end sanity check: parse Go/PHP/TS files, index them, retrieve 1-hop dependencies
+    print(f"{BOLD}[4/4] Verifying End-to-End Indexing & 1-Hop Contract Retrieval...{RESET}")
+    try:
+        sys.path.insert(0, os.path.abspath("orchestrator"))
+        import asyncio
+        import tempfile
+        from pathlib import Path
+        from src.adapters.parser.treesitter_adapter import TreeSitterAdapter
+        from src.adapters.graph_and_state.falkordb_graph_adapter import FalkorDBGraphAdapter
+        from src.application.services.workspace_indexer_service import WorkspaceIndexerService
+        from src.domain.entities.code_contract import HIDDEN_BODY_STUB
+
+        async def _test_e2e_indexing() -> bool:
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                tmp_path = Path(tmp_dir)
+
+                # Sample Go files with dependency
+                (tmp_path / "model.go").write_text(
+                    "package main\n\ntype User struct {\n    ID int\n    Name string\n}\n",
+                    encoding="utf-8",
+                )
+                (tmp_path / "service.go").write_text(
+                    'package main\n\nimport "./model.go"\n\n// GetUser retrieves user by id.\nfunc GetUser(id int) (*User, error) {\n    return nil, nil\n}\n',
+                    encoding="utf-8",
+                )
+
+                # Sample PHP file
+                (tmp_path / "AuthService.php").write_text(
+                    '<?php\nnamespace App\\Services;\nuse App\\Models\\User;\n\n/** Handles authentication. */\nclass AuthService {\n    public function login(string $email, string $pass): bool {\n        return true;\n    }\n}\n',
+                    encoding="utf-8",
+                )
+
+                # Sample TS files with dependency
+                (tmp_path / "types.ts").write_text(
+                    "export interface UserProfile {\n    id: number;\n    email: string;\n}\n",
+                    encoding="utf-8",
+                )
+                (tmp_path / "client.ts").write_text(
+                    'import { UserProfile } from "./types";\n\nexport class UserClient {\n    public async getUser(): Promise<UserProfile> {\n        return {} as UserProfile;\n    }\n}\n',
+                    encoding="utf-8",
+                )
+
+                # Excluded directories
+                (tmp_path / "node_modules").mkdir()
+                (tmp_path / "node_modules" / "dep.ts").write_text("export const x = 1;", encoding="utf-8")
+                (tmp_path / ".git").mkdir()
+                (tmp_path / ".git" / "config.ts").write_text("export const g = 2;", encoding="utf-8")
+
+                parser = TreeSitterAdapter()
+                graph = FalkorDBGraphAdapter(in_memory=True)
+                indexer = WorkspaceIndexerService(parser, graph)
+
+                indexed = await indexer.index_workspace(tmp_path)
+                if indexed != 5:
+                    print(f"    Expected 5 indexed files, got {indexed}")
+                    return False
+
+                # Verify client.ts contract stub hides bodies
+                client_contract = await graph.get_contract("client.ts")
+                if not client_contract:
+                    print("    client.ts contract not found in graph")
+                    return False
+                rendered = client_contract.render_black_box()
+                if HIDDEN_BODY_STUB not in rendered or "as UserProfile" in rendered:
+                    print("    client.ts implementation body was not hidden in contract stub")
+                    return False
+
+                # Verify 1-hop dependencies of client.ts returns types.ts
+                deps = await graph.get_one_hop_dependencies("client.ts")
+                dep_paths = [d.file_path for d in deps]
+                if "types.ts" not in dep_paths:
+                    print(f"    1-hop dependencies for client.ts missing types.ts (got: {dep_paths})")
+                    return False
+
+                # Verify node deletion
+                await graph.delete_file("client.ts")
+                if await graph.get_contract("client.ts") is not None:
+                    print("    Deleted file still returned by get_contract")
+                    return False
+
+                return True
+
+        e2e_ok = asyncio.run(_test_e2e_indexing())
+        print(f"  • E2E Parse, Index & 1-Hop Graph Retrieval -> [{'PASS' if e2e_ok else 'FAIL'}]")
+        if not e2e_ok:
+            all_passed = False
+    except Exception as exc:
+        print(f"  {RED}Phase 6 E2E verification failed: {exc}{RESET}")
+        all_passed = False
+
+    print()
+    print(f"{BOLD}================================================================={RESET}")
+    if all_passed:
+        print(f"{BOLD}{GREEN}✅ PHASE 6 CONTRACT EXTRACTION & GRAPH: ALL CHECKS PASSED!{RESET}")
+        return True
+    print(f"{BOLD}{RED}❌ PHASE 6 FAILED: Review output above.{RESET}")
+    return False
+
+
+def run_phase7_checks() -> bool:
+    """Runs Phase 7 Test Gate: Contract Harvester & Read Interceptor (Stages 5 & 6)."""
+    print(f"\n{BOLD}{CYAN}================================================================={RESET}")
+    print(f"{BOLD}{CYAN}🏛️  Symphonic Orchestrator - Phase 7 Stages 5 & 6 Pipeline Gate{RESET}")
+    print(f"{BOLD}{CYAN}================================================================={RESET}\n")
+
+    all_passed = True
+
+    # 1. Unit & Stage tests via pytest
+    print(f"{BOLD}[1/4] Running Phase 7 Unit Tests (pytest)...{RESET}")
+    rc, out = _exec_check(
+        ["docker", "exec", "symphonic-orchestrator", "pytest", "-v", "tests/application/test_phase7_stages.py"],
+        [sys.executable, "-m", "pytest", "-v", "orchestrator/tests/application/test_phase7_stages.py"],
+    )
+    print(out.rstrip())
+    print()
+    if rc != 0:
+        all_passed = False
+
+    # 2. Strict type checking via mypy
+    print(f"{BOLD}[2/4] Running Strict Type Check (mypy --strict)...{RESET}")
+    rc, out = _exec_check(
+        [
+            "docker",
+            "exec",
+            "symphonic-orchestrator",
+            "mypy",
+            "--strict",
+            "src/application/stages/s5_contract_harvester.py",
+            "src/application/stages/s6_read_interceptor.py",
+            "tests/application/test_phase7_stages.py",
+        ],
+        [
+            sys.executable,
+            "-m",
+            "mypy",
+            "--strict",
+            "--config-file",
+            "orchestrator/pyproject.toml",
+            "orchestrator/src/application/stages/s5_contract_harvester.py",
+            "orchestrator/src/application/stages/s6_read_interceptor.py",
+            "orchestrator/tests/application/test_phase7_stages.py",
+        ],
+    )
+    print(out.rstrip())
+    print()
+    if rc != 0:
+        all_passed = False
+
+    # 3. Check line counts of Phase 7 files (<= 200 lines guard)
+    print(f"{BOLD}[3/4] Verifying Strict SRP File Line Limits (<= 200 lines)...{RESET}")
+    phase7_files = [
+        "orchestrator/src/application/stages/s5_contract_harvester.py",
+        "orchestrator/src/application/stages/s6_read_interceptor.py",
+        "orchestrator/src/application/stages/__init__.py",
+        "orchestrator/tests/application/test_phase7_stages.py",
+    ]
+    srp_ok = True
+    for file_path in phase7_files:
+        full_path = os.path.abspath(file_path)
+        if not os.path.exists(full_path):
+            print(f"  {RED}Missing file: {file_path}{RESET}")
+            srp_ok = False
+            continue
+        with open(full_path, "r", encoding="utf-8") as f:
+            lines = len(f.readlines())
+        status = f"{GREEN}PASS{RESET}" if lines <= 200 else f"{RED}FAIL (>200){RESET}"
+        print(f"  • {file_path:<60} -> {lines:>3} lines [{status}]")
+        if lines > 200:
+            srp_ok = False
+    print()
+    if not srp_ok:
+        all_passed = False
+
+    # 4. End-to-end stage chaining verification
+    print(f"{BOLD}[4/4] Verifying End-to-End Pipeline Stage Chaining (S1 -> S2 -> S3 -> S5 -> S6)...{RESET}")
+    try:
+        sys.path.insert(0, os.path.abspath("orchestrator"))
+        import asyncio
+        from src.adapters.graph_and_state.in_memory_graph_store import InMemoryGraphStore
+        from src.application.context.pipeline_context import PipelineContext
+        from src.application.stages.s1_history_sanitizer import IdeHistorySanitizerStage
+        from src.application.stages.s2_prompt_transpiler import BilingualPromptTranspilerStage
+        from src.application.stages.s3_intent_router import SemanticIntentRouterStage
+        from src.application.stages.s5_contract_harvester import BlackBoxContractHarvesterStage
+        from src.application.stages.s6_read_interceptor import DependencyReadInterceptorStage, INTERCEPTED_HEADER
+        from src.domain.entities.chat_message import ChatMessage, MessageRole
+        from src.domain.entities.code_contract import FileContract, MethodSignature
+        from src.domain.value_objects.intent_type import IntentType
+        from src.ports.outbound.prompt_transpiler_port import IPromptTranspiler, TranspiledPrompt
+
+        class _P7VerifyTranspiler(IPromptTranspiler):
+            async def transpile(self, raw_prompt: str) -> TranspiledPrompt:
+                return TranspiledPrompt(raw_prompt, "Fix JWT in service.go:20", was_translated=True, detected_language="fa")
+
+        def _make_e2e_contract(path: str) -> FileContract:
+            fn = MethodSignature(name="Call", signature="func Call() error")
+            return FileContract(file_path=path, language="go", content_hash=f"h_{path}", functions=(fn,))
+
+        async def _test_p7_chain() -> bool:
+            store = InMemoryGraphStore()
+            await store.upsert_contract(_make_e2e_contract("service.go"), ["db.go"])
+            await store.upsert_contract(_make_e2e_contract("db.go"), [])
+
+            s1 = IdeHistorySanitizerStage()
+            s2 = BilingualPromptTranspilerStage(_P7VerifyTranspiler())
+            s3 = SemanticIntentRouterStage()
+            s5 = BlackBoxContractHarvesterStage(store)
+            s6 = DependencyReadInterceptorStage(store)
+
+            long_dump = "\n".join([f"line_{i} = {i}" for i in range(50)])
+            persian = "خطای سرویس را در service.go بررسی کن"
+            messages = [
+                ChatMessage(role=MessageRole.SYSTEM, content="System prompt"),
+                ChatMessage(role=MessageRole.TOOL, content=f'<read_file_result path="old.go">\n{long_dump}\n</read_file_result>'),
+                ChatMessage(role=MessageRole.TOOL, content='<read_file_result path="db.go">\nfunc InternalDB() { password(); }\n</read_file_result>'),
+                ChatMessage(role=MessageRole.USER, content=persian),
+            ]
+            ctx = PipelineContext.create_initial("p7-verify", persian, messages=messages)
+
+            ctx = await s1.execute(ctx)
+            if not ctx.history_sanitized or "[File content compacted: old.go (50 lines)]" not in ctx.messages[1].content:
+                return False
+
+            ctx = await s2.execute(ctx)
+            if not ctx.was_transpiled or "service.go:20" not in ctx.transpiled_prompt:
+                return False
+
+            ctx = await s3.execute(ctx)
+            if ctx.intent != IntentType.DIRECT_EDIT or "service.go" not in ctx.target_files:
+                return False
+
+            ctx = await s5.execute(ctx)
+            if len(ctx.dependency_contracts) != 1 or ctx.dependency_contracts[0].file_path != "db.go":
+                return False
+
+            ctx = await s6.execute(ctx)
+            if s6.stubs_served != 1 or "InternalDB" in ctx.messages[2].content or INTERCEPTED_HEADER not in ctx.messages[2].content:
+                return False
+
+            return True
+
+        chain_ok = asyncio.run(_test_p7_chain())
+        print(f"  • E2E Pipeline Chaining (S1 -> S2 -> S3 -> S5 -> S6) -> [{'PASS' if chain_ok else 'FAIL'}]")
+        if not chain_ok:
+            all_passed = False
+    except Exception as exc:
+        print(f"  {RED}Phase 7 E2E verification failed: {exc}{RESET}")
+        all_passed = False
+
+    print()
+    print(f"{BOLD}================================================================={RESET}")
+    if all_passed:
+        print(f"{BOLD}{GREEN}✅ PHASE 7 CONTRACT HARVESTER & READ INTERCEPTOR: ALL CHECKS PASSED!{RESET}")
+        return True
+    print(f"{BOLD}{RED}❌ PHASE 7 FAILED: Review output above.{RESET}")
+    return False
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Symphonic Phase Verification Runner")
-    parser.add_argument("--phase", type=int, default=1, help="Phase number to verify (implemented: 1, 2, 3, 4)")
+    parser.add_argument("--phase", type=int, default=1, help="Phase number to verify (implemented: 1, 2, 3, 4, 5, 6, 7)")
     parser.add_argument("--wait", type=int, default=0, help="Wait N seconds for services to become ready")
     parser.add_argument("--interval", type=int, default=5, help="Polling interval when waiting")
     args = parser.parse_args()
@@ -582,6 +1057,12 @@ def main() -> None:
         sys.exit(0 if run_phase3_checks() else 1)
     if args.phase == 4:
         sys.exit(0 if run_phase4_checks() else 1)
+    if args.phase == 5:
+        sys.exit(0 if run_phase5_checks() else 1)
+    if args.phase == 6:
+        sys.exit(0 if run_phase6_checks() else 1)
+    if args.phase == 7:
+        sys.exit(0 if run_phase7_checks() else 1)
 
     if args.phase != 1:
         print(f"{YELLOW}Verification for Phase {args.phase} will be registered when Phase {args.phase} is implemented.{RESET}")

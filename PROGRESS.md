@@ -11,8 +11,11 @@
 | **فاز ۱** | **زیرساخت و سلامت (`Infrastructure & Health`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | ۶ کانتینر Healthy، VRAM روی `4.55 GiB / 5.10 GB`، مدل `BAAI/bge-small-en-v1.5` تاییدشده در `/models` (`verify_phase.py --phase 1`). |
 | **فاز ۲** | **لایه هسته و پورت‌ها (`Domain & Ports`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | ۱۸ فایل Domain/Ports + ۲۷ تست واحد و گارد معماری AST/SRP، `mypy --strict` بدون خطا (`verify_phase.py --phase 2`). |
 | **فاز ۳** | **آداپتورهای LLM، توکنایزر، مترجم و درگاه OpenAI** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | ۷ فایل سورس + تست‌های فاز ۳ (`32 passed`)، `mypy --strict` بدون خطا در ۳۸ فایل + تست زنده استریم SSE فارسی روی RTX 3050 (`verify_phase.py --phase 3`). |
-| **فاز ۴** | **داشبورد مانیتورینگ دوگانه (`Cockpit Live HUD` + `Phoenix`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `phoenix_otel_adapter.py`، `websocket_hud_broadcaster.py`، `hud_router.py`، `index.html` (Dark Mode با Tailwind و Alpine.js)، پورت `IHudBroadcaster`، هندلینگ خطای ۵۰۳ و Fallback ترجمه، ۴۱ تست پاس شده، `mypy --strict` در ۶۴ فایل بدون خطا، اندپوینت‌های `/hud`, `/hud/api/snapshot`, `/hud/api/test-event` تایید شده (`verify_phase.py --phase 4`). |
-| **فاز ۵** | **پایپ‌لاین پایه و مراحل ۱ تا ۳ (`Sanitizer`, `Prompt Transpiler`, `Intent Router`)** | **آماده شروع** 🚀 | پیاده‌سازی Chain of Responsibility و مراحل S1 تا S3. |
+| **فاز ۴** | **داشبورد مانیتورینگ دوگانه (`Cockpit Live HUD` + `Phoenix`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `phoenix_otel_adapter.py`، `websocket_hud_broadcaster.py`، `hud_router.py`، `index.html` (Dark Mode)، پورت `IHudBroadcaster`، هندلینگ ۵۰۳ و Fallback ترجمه، ۴۱ تست پاس شده (`verify_phase.py --phase 4`). |
+| **فاز ۵** | **پایپ‌لاین پایه و مراحل ۱ تا ۳ (`Sanitizer`, `Transpiler`, `Intent Router`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `pipeline_context.py`, `s1_history_sanitizer.py`, `s2_prompt_transpiler.py`, `s3_intent_router.py`, `test_phase5_pipeline.py`، تایید E2E چیدمان مراحل S1 تا S3 (`verify_phase.py --phase 5`). |
+| **فاز ۶** | **استخراج قراردادهای جعبه‌سیاه و گراف (`TreeSitter` + `FalkorDB`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `treesitter_adapter.py` (Go/PHP/TS)، اکسترکتورهای تخصصی، `falkordb_graph_adapter.py`، `workspace_indexer_service.py`، استاب‌سازی کامل بدنه با `{ /* implementation hidden */ }` (`verify_phase.py --phase 6`). |
+| **فاز ۷** | **مراحل ۵ و ۶ پایپ‌لاین (`ContractHarvester` + `ReadInterceptor`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `s5_contract_harvester.py` (استخراج ۱-Hop از گراف)، `s6_read_interceptor.py` (مسدودسازی خواندن فایل وابسته و تزریق استاب)، نرمال‌سازی مسیرها (`verify_phase.py --phase 7`). |
+| **فاز ۸** | **پایپ‌لاین دانش دو مرحله‌ای (`Qdrant` + `Infinity` + `HybridRagRetrieval`)** | **آماده شروع** 🚀 | ایندکس داکیومنت‌ها و بازیابی دو مرحله‌ای (Hybrid Dense/Sparse + Rerank). |
 
 ---
 
@@ -28,51 +31,44 @@
 
 ## ۳. خلاصه دستاوردهای تاییدشده
 
-### الف) فاز ۱ — زیرساخت و سلامت (`verify_phase.py --phase 1`)
-* مدل مستقر: `qwen2.5-coder-7b-instruct-q4_k_m.gguf` (`4.68 GB` دیسک = `4.36 GiB` مبنای ۲ + کش `q8_0` با `-c 8192` ← مصرف واقعی **`4.55 GiB`**).
-* هر ۶ کانتینر (`llama-server`, `falkordb`, `qdrant`, `infinity`, `phoenix`, `orchestrator`) Healthy با وابستگی سخت‌گیرانه `service_healthy` و CORS محدود به `localhost`/`127.0.0.1`.
+### الف) فازهای ۱ تا ۴ — زیرساخت، دامنه، LLM و داشبورد مانیتورینگ HUD
+* زیرساخت داکر ۶ کانتینره، لایه Domain/Ports با صفر وابستگی خارجی، آداپتور Llama.cpp با استریم SSE فارسی، داشبورد مانیتورینگ Cockpit HUD با WebSocket و تلمتری OTel فینیکس کاملاً عملیاتی هستند.
 
-### ب) فاز ۲ — لایه Domain و لایه Ports (`verify_phase.py --phase 2`)
-* ۸ فایل Domain (`chat_message`, `code_contract`, `task_node`, `doc_chunk`, `token_budget`, `action_fingerprint`, `intent_type`, `domain_exceptions`) با صفر ایمپورت خارجی + `TaskPlan.add_step()` و ۲۷ تست شامل ۶ edge-case و گارد خودکار AST/SRP.
-* ۱۰ فایل Ports (`ILLMProvider`, `ITokenizer`, `IPromptTranspiler`, `IVectorStore`, `IEmbeddingProvider`, `IRerankerProvider`, `IGraphStore`, `IStateStore`, `ICodeParser`, `ITelemetrySink`, `IPipelineStage` / `IPipelineContext`).
+### ب) فاز ۵ — پایپ‌لاین پایه و مراحل ۱ تا ۳ (`verify_phase.py --phase 5`)
+* **`src/application/context/pipeline_context.py` (۱۵۹ خط):** شیء حامل وضعیت در طول اجرای درخواست شامل سشن، پیام‌ها، نیت، استک‌های فعال و قراردادها.
+* **`src/application/stages/s1_history_sanitizer.py` (۱۴۶ خط):** پاکسازی محتوای فایل‌های خوانده‌شده قدیمی بالای ۴۰ خط و خلاصه‌سازی Stack Traceهای طولانی بالای ۱۵ خط با حفظ پرامپت فعال کاربر.
+* **`src/application/stages/s2_prompt_transpiler.py` (۵۷ خط):** ترجمه پرامپت فارسی کاربر به دستور مهندسی انگلیسی با دمای ۰.۰ و حفظ نام توابع و مسیر فایل‌ها.
+* **`src/application/stages/s3_intent_router.py` (۱۵۶ خط):** تشخیص نیت (`DIRECT_EDIT`, `COMPLEX_DAG`, `TOOL_FEEDBACK`, `CHAT_QUERY`) و تشخیص استک‌های فعال (Go, PHP, React, TSX, Inertia).
+* **تست گیت فاز ۵:** پاس شدن تمام ۵ تست در `test_phase5_pipeline.py` و تایید اجرای متوالی مراحل S1 تا S3.
 
-### ج) فاز ۳ — آداپتور LLM، توکنایزر، مترجم و درگاه OpenAI (`verify_phase.py --phase 3`)
-* **`src/config/settings.py`:** خواندن تایپ‌شده تنظیمات `.env` با `Pydantic BaseSettings`.
-* **`src/adapters/llm/llama_cpp_adapter.py`:** پیاده‌سازی `ILLMProvider` (تکمیل و استریم SSE) و `ITokenizer` (شمارش دقیق از اندپوینت `/tokenize` در `llama-server`).
-* **`src/adapters/llm/llm_prompt_transpiler.py`:** پیاده‌سازی `IPromptTranspiler` برای ترجمه دقیق فارسی به انگلیسی فنی (`temperature=0.0`) و عبور مستقیم پرامپت‌های انگلیسی بدون مصرف LLM.
-* **`src/presentation/schemas/openai_DTOs.py` و `src/presentation/api/v1_openai_router.py`:** اندپوینت‌های `/v1/models` و `/v1/chat/completions` (پشتیبانی کامل از `stream=true` و `stream=false` + هدرهای `X-Symphonic-Transpiled`، `X-Symphonic-Transpiled-Spec` و `X-Symphonic-Prompt-Tokens`).
-* **`src/config/container.py` و `src/main.py`:** سیم‌کشی DI Container با FastAPI lifespan و کارخانه تست‌پذیر `create_app()`.
+### ج) فاز ۶ — استخراج قراردادهای جعبه‌سیاه و گراف وابستگی (`verify_phase.py --phase 6`)
+* **`src/adapters/parser/treesitter_adapter.py` و اکسترکتورهای تخصصی (`ast_utils.py`, `go_extractor.py`, `php_extractor.py`, `ts_extractor.py`):** استخراج AST با `tree-sitter >= 0.23` برای زبان‌های Go، PHP و TypeScript/TSX با حفظ Docblockها و امضای توابع و جایگزینی کامل بدنه توابع با `{ /* implementation hidden */ }`.
+* **`src/adapters/graph_and_state/falkordb_graph_adapter.py` (۱۶۱ خط) به همراه فال‌بک InMemory:** ذخیره گراف وابستگی‌ها و کوئری‌گیری همسایه‌های ۱-Hop با Cypher.
+* **`src/application/services/workspace_indexer_service.py` (۱۴۹ خط):** سرویس پیمایش بازگشتی ورک‌اسپیس با فیلترهای استثنا (`node_modules`, `vendor`, `.git`).
+* **تست گیت فاز ۶:** پاس شدن ۱۳ تست تخصصی در `test_phase6_parser.py` و `test_phase6_graph.py`.
 
-### د) فاز ۴ — داشبورد مانیتورینگ دوگانه (`verify_phase.py --phase 4`)
-* **`src/adapters/telemetry/websocket_hud_broadcaster.py`:** پیاده‌سازی `ITelemetrySink` با مدیریت کلاینت‌های WebSocket، استریم بی‌درنگ رویدادهای خط لوله و توزیع Snapshot اولیه به محض اتصال کلاینت جدید.
-* **`src/adapters/telemetry/phoenix_otel_adapter.py`:** پیاده‌سازی `ITelemetrySink` برای ارسال اسپن‌ها و تریس‌های OpenTelemetry به OTLP gRPC endpoint در Arize Phoenix با پشتیبانی تاب‌آور از حالت Graceful Mock.
-* **`src/presentation/hud/hud_router.py`:** روتر سرویس داشبورد شامل `GET /hud`، `WebSocket /hud/ws`، `GET /hud/api/snapshot` و `POST /hud/api/test-event`.
-* **`src/presentation/hud/templates/index.html`:** داشبورد تک‌صفحه‌ای زنده Dark Mode (با Tailwind CSS و Alpine.js) نمایش‌دهنده:
-  1. نوار بودجه‌بندی دقیق توکن هر بلوک (System, Black-Box Contracts, RAG, History, User Prompt, Output Reserve).
-  2. استودیوی ترجمه دو زبانه (پرامپت اصلی فارسی کاربر در کنار نسخه انگلیسی فنی).
-  3. وضعیت گام‌های پایپ‌لاین (Stage 1 تا Stage 9).
-  4. کارت‌های پایش وضعیت `Circuit Breaker` (ضد لوپ)، `Dependency Interceptor` و `AST Syntax Guard`.
-  5. لاگ استریم زنده رویدادهای تلمتری با قابلیت تست مستقیم از طریق دکمه شبیه‌سازی در رابط کاربری.
-* **نتیجه Test Gate فاز ۴ (`py scripts/verify_phase.py --phase 4`):**
-  * `pytest -v`: **`41 passed in 1.84s`** ✅ (شامل تست‌های تاب‌آوری ۵۰۳، Session-Id و Fallback ترجمه)
-  * `mypy --strict`: **`Success: no issues found in 64 source files`** ✅
-  * تست اندپوینت‌های `/hud` (HTTP 200)، `/hud/api/snapshot` (HTTP 200)، `/hud/api/test-event` (HTTP 200) ✅
+### د) فاز ۷ — مراحل ۵ و ۶ پایپ‌لاین (`verify_phase.py --phase 7`)
+* **`src/application/stages/s5_contract_harvester.py` (۱۲۵ خط):** استخراج خودکار قراردادهای ۱-Hop فایل‌های وابسته از گراف و تزریق آن‌ها به بلوک قراردادهای کانتکست با نرمال‌سازی مسیرها.
+* **`src/application/stages/s6_read_interceptor.py` (۱۷۰ خط):** رهگیری فراخوانی‌های ابزار `<read_file>` برای فایل‌های وابسته و جایگزینی محتوای فایل با استاب قرارداد جعبه‌سیاه (`// [INTERCEPTED DEPENDENCY READ - IMPLEMENTATION HIDDEN]`).
+* **تست گیت فاز ۷:** پاس شدن ۷ تست یکپارچگی در `test_phase7_stages.py` و تایید زنجیره کامل مراحل S1 -> S2 -> S3 -> S5 -> S6.
 
 ---
 
-## ۴. یادداشت‌های مهندسی برای فازهای آینده
-* **فاز ۵ (`Sanitizer`, `Prompt Transpiler`, `Intent Router`):** پیاده‌سازی `PipelineContext` و مراحل اولیه پایپ‌لاین.
-* **فاز ۸ (`HybridRagRetrievalStage`):** پیش از فعال‌سازی مجدد `--model-id BAAI/bge-reranker-base` در `infinity`، بودجه رم کانتینرها بازتوزیع شود تا مجموع کل زیر `8 GB` بماند.
-* **فاز ۹ (`DagTaskPlannerStage`):** شروع با تسک‌لیست خطی ساده و قابل اتکا (`TaskPlan` خطی + `EpisodicSummary`) متناسب با مدل ۷B.
-* **فاز ۱۱ (`MicroRepairService`):** اجازه تا ۲ تلاش اصلاح سینتکسی برای نرخ موفقیت بالاتر روی مدل ۷B.
+## ۴. نتایج ممیزی و کیفیت کد
+* **حکم حسابرس مستقل (Teamwork Victory Auditor):** `VERDICT: VICTORY CONFIRMED` 🏆
+* **مجموع تست‌های پاس‌شده:** **۶۶ از ۶۶ تست پاس‌شده (۱۰۰٪ در ۲.۶۸ ثانیه)**.
+* **بررسی تایپ استاتیک (`mypy --strict`):** **صفر خطا در تمامی ۸۳ فایل سورس**.
+* **قانون تک‌مسئولیتی سخت‌گیرانه (Strict SRP):** تمام ۸۳ فایل پروژه زیر ۲۰۰ خط کد هستند (بزرگترین فایل: ۱۹۹ خط).
+* **خلوص معماری هگزاگونال:** صفر ایمپورت زیرساختی در ۳۷ ماژول دامنه، پورت و اپلیکیشن.
 
 ---
 
-## ۵. نقشه راه فاز ۵ — گام بعدی (`Pipeline Core & Stages 1-3`)
+## ۵. نقشه راه فاز ۸ — گام بعدی (`Hybrid RAG Pipeline`)
 
 طبق بخش ۷ سند `ARCHITECTURE.md`:
-1. **`orchestrator/src/application/context/pipeline_context.py`:** شیء حامل وضعیت در طول اجرای یک درخواست.
-2. **`orchestrator/src/application/stages/s1_history_sanitizer.py`:** پاکسازی محتوای فایل‌های قدیمی و Stack Traceها.
-3. **`orchestrator/src/application/stages/s2_prompt_transpiler.py`:** اتصال مرحله ۲ به IPromptTranspiler.
-4. **`orchestrator/src/application/stages/s3_intent_router.py`:** تشخیص نیت درخواست (`DIRECT_EDIT`, `COMPLEX_DAG`, `TOOL_ACK`) و تشخیص استک فعال.
-5. **Test Gate فاز ۵:** ارسال تاریخچه شلوغ + سوال فارسی و مشاهده فشرده‌سازی تاریخچه و ترجمه فنی در `/hud`.
+1. **`orchestrator/src/adapters/vector/qdrant_adapter.py`:** پیاده‌سازی `IVectorStore` برای جستجوی هیبریدی Dense + Sparse.
+2. **`orchestrator/src/adapters/embedding/infinity_adapter.py`:** پیاده‌سازی `IEmbeddingProvider` روی سرور سبک Infinity.
+3. **`orchestrator/src/adapters/parser/markdown_chunker.py`:** برش هوشمند Markdown با حفظ بلوک‌های کد.
+4. **`orchestrator/src/application/services/doc_ingestion_service.py`:** سرویس برش و ایندکس مستندات فریم‌ورک‌ها.
+5. **`orchestrator/src/application/stages/s7_hybrid_rag_retriever.py`:** بازیابی ۱۵ قطعه از وکتور و انتخاب ۳ قطعه برتر با Reranker.
+6. **`scripts/ingest_docs.py`:** اسکریپت CLI ایندکس مستندات.
