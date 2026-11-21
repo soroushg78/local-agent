@@ -18,7 +18,8 @@
 | **فاز ۸** | **پایپ‌لاین دانش دو مرحله‌ای (`Qdrant` + `Infinity` + `HybridRagRetrieval`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `markdown_chunker.py` (حفظ بلوک‌های کد)، `qdrant_adapter.py`، `infinity_adapter.py` (CPU Embed/Rerank)، `doc_ingestion_service.py`، `s7_hybrid_rag_retriever.py`، `ingest_docs.py`، ۸ تست جدید (`verify_phase.py --phase 8`). |
 | **فاز ۹** | **ماشین وضعیت ضد آلزایمر و خردکن تسک (`DagTaskPlannerStage` + `RedisStateAdapter`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `redis_state_adapter.py` (پروتکل Redis در FalkorDB با فال‌بک In-Memory)، `s4_dag_planner.py` (خردکردن تسک به گام‌های DAG و فشرده‌سازی اپیزودیک تاریخچه)، ۶ تست پاس‌شده (`verify_phase.py --phase 9`). |
 | **فاز ۱۰** | **نگهبان ضد لوپ (`CircuitBreakerGuardStage`) و کامپایلر کانتکست (`KvAlignedPromptCompiler`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `s8_circuit_breaker.py` (انگشت‌نگاری اکشن و شکستن لوپ)، `s9_prompt_compiler.py` (چیدمان ۵ بلوک دترمینستیک KV-Cache و بودجه‌بندی توکن)، ۳ تست جدید (`verify_phase.py --phase 10`). |
-| **فاز ۱۱** | **بافر استریم هوشمند و گارد سینتکس خروجی (`HybridAstStreamGuard` & `MicroRepair`)** | **آماده شروع** 🚀 | رهگیری تگ‌های `<write_to_file>` و `<apply_diff>` در استریم، اعتبارسنجی سینتکس با `tree-sitter` قبل از تحویل به IDE و تعمیر خودکار خطاها. |
+| **فاز ۱۱** | **بافر استریم هوشمند و گارد سینتکس خروجی (`HybridAstStreamGuard` & `MicroRepair`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `xml_tag_detector.py` (ماشین وضعیت استریم تگ‌ها)، `micro_repair_service.py` (اصلاح خودکار خطای سینتکس با LLM)، `ast_stream_guard.py` (بافر کردن کد و تست سینتکس Tree-sitter)، ۳ تست جدید (`verify_phase.py --phase 11`). |
+| **فاز ۱۲** | **تست یکپارچه‌سازی نهایی (End-to-End) و اتصال به Roo Code و Continue** | **آماده شروع** 🚀 | اتصال واقعی VS Code به ارکستریتور و اجرای یک سناریوی کامل کدنویسی، مستندات کانفیگ و اندپوینت‌های ادمین. |
 
 ---
 
@@ -74,20 +75,28 @@
 * **`src/application/stages/s9_prompt_compiler.py` (۱۲۵ خط):** مرحله نهم پایپ‌لاین؛ چیدمان دقیق دترمینستیک ۵ بلوک پرامپت (سیستم، قراردادها، داکیومنت‌ها، پلن اپیزودیک، تاریخچه) از ثابت‌ترین به متغیرترین جهت حداکثر کردن استفاده از KV Cache سخت‌افزاری VRAM با تضمین انطباق بایت‌به‌بایت بلوک ۱ و ۲.
 * **تست گیت فاز ۱۰:** پاس شدن ۳ تست در `test_phase10_circuit_breaker_and_compiler.py` و تایید E2E رفتار Circuit Breaker و دترمینیسم بایت‌به‌بایت بلوک‌ها.
 
+### ح) فاز ۱۱ — بافر استریم هوشمند و گارد سینتکس خروجی (`verify_phase.py --phase 11`)
+* **`src/application/stream/xml_tag_detector.py` (۱۱۴ خط):** ماشین وضعیت استریم که توکن‌های متنی و تگ `<thinking>` را زنده عبور داده و با رسیدن به `<write_to_file>` یا `<apply_diff>` وارد حالت بافر می‌شود.
+* **`src/application/stream/micro_repair_service.py` (۷۹ خط):** سرویس ترمیم سریع کد؛ در صورت گزارش خطای سینتکسی توسط Tree-sitter، با ۱ فراخوانی سریع بدون پرامپت حاشیه‌ای، کد را تعمیر می‌کند.
+* **`src/application/stream/ast_stream_guard.py` (۱۰۱ خط):** اینترسپتور خروجی استریم LLM؛ بافر کردن کد، اعتبارسنجی سینتکس با Tree-sitter و تحویل تضمین‌شده‌ی کد سالم به IDE.
+* **تست گیت فاز ۱۱:** پاس شدن ۳ تست در `test_phase11_stream_guard.py` و تایید E2E رهگیری کد خراب Go در استریم و تعمیر خودکار آن در پشت صحنه قبل از ارسال به کلاینت.
+
 ---
 
 ## ۴. نتایج ممیزی و کیفیت کد
-* **مجموع تست‌های پاس‌شده:** **۸۳ از ۸۳ تست پاس‌شده (۱۰۰٪ در ۳.۱۶ ثانیه)**.
+* **مجموع تست‌های پاس‌شده:** **۸۶ از ۸۶ تست پاس‌شده (۱۰۰٪ در ۳.۱۱ ثانیه)**.
 * **بررسی تایپ استاتیک (`mypy --strict`):** **صفر خطا در تمامی فایل‌های سورس**.
 * **قانون تک‌مسئولیتی سخت‌گیرانه (Strict SRP):** تمام فایل‌های پروژه زیر ۲۰۰ خط کد هستند.
 * **خلوص معماری هگزاگونال:** صفر ایمپورت زیرساختی در لایه‌های دامنه، پورت و اپلیکیشن.
 
 ---
 
-## ۵. نقشه راه فاز ۱۱ — گام بعدی (`HybridAstStreamGuard` & `MicroRepair`)
+## ۵. نقشه راه فاز ۱۲ — گام پایانی (`E2E Integration & IDE Configs`)
 
 طبق بخش ۷ سند `ARCHITECTURE.md`:
-1. **`orchestrator/src/application/stream/xml_tag_detector.py`:** ماشین وضعیت تشخیص تگ‌های `<thinking>` و `<write_to_file>` و `<apply_diff>`.
-2. **`orchestrator/src/application/stream/ast_stream_guard.py`:** بافر کردن بلوک کد، استریم زنده تفکر، تست سینتکس با Tree-sitter و فلاش به IDE.
-3. **`orchestrator/src/application/stream/micro_repair_service.py`:** درخواست اصلاح خودکار کد در صورت خطای سینتکس قبل از ارسال به IDE.
-4. **تست‌های واحد و یکپارچگی فاز ۱۱** و اتصال به `scripts/verify_phase.py --phase 11`.
+1. **`orchestrator/src/presentation/api/admin_router.py`:** اندپوینت‌های مدیریتی `/admin/index-workspace`, `/admin/ingest-docs`, `/admin/clear-cache`.
+2. **فایل‌های پیکربندی کلاینت‌های IDE:**
+   - `roo_code_settings.json`: تنظیمات اتصال Roo Code به اندپوینت محلی OpenAI درگاه `:8000/v1`.
+   - `continue_config.json`: تنظیمات اتصال Continue.dev.
+3. **تست‌های نهایی End-to-End و اتصال پایپ‌لاین کامل (Stages 1-9 + Stream Guard)**.
+4. **تایید نهایی معیار پذیرش پروژه (`scripts/verify_phase.py --phase 12`)**.

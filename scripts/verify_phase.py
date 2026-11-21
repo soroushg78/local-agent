@@ -1584,9 +1584,169 @@ def run_phase10_checks() -> bool:
     return False
 
 
+def run_phase11_checks() -> bool:
+    """Runs Phase 11 Test Gate: Stream AST Guard & MicroRepairService."""
+    print(f"\n{BOLD}{CYAN}================================================================={RESET}")
+    print(f"{BOLD}{CYAN}🏛️  Symphonic Orchestrator - Phase 11 Stream AST Guard & Repair Gate{RESET}")
+    print(f"{BOLD}{CYAN}================================================================={RESET}\n")
+
+    all_passed = True
+
+    # 1. Unit & Stream tests via pytest
+    print(f"{BOLD}[1/4] Running Phase 11 Unit & Stream Tests (pytest)...{RESET}")
+    rc, out = _exec_check(
+        [
+            "docker",
+            "exec",
+            "symphonic-orchestrator",
+            "pytest",
+            "-v",
+            "tests/application/test_phase11_stream_guard.py",
+        ],
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-v",
+            "-c",
+            "orchestrator/pyproject.toml",
+            "orchestrator/tests/application/test_phase11_stream_guard.py",
+        ],
+    )
+    print(out.rstrip())
+    print()
+    if rc != 0:
+        all_passed = False
+
+    # 2. Strict type checking via mypy
+    print(f"{BOLD}[2/4] Running Strict Type Check (mypy --strict)...{RESET}")
+    rc, out = _exec_check(
+        [
+            "docker",
+            "exec",
+            "symphonic-orchestrator",
+            "mypy",
+            "--strict",
+            "src/application/stream/xml_tag_detector.py",
+            "src/application/stream/micro_repair_service.py",
+            "src/application/stream/ast_stream_guard.py",
+            "tests/application/test_phase11_stream_guard.py",
+        ],
+        [
+            sys.executable,
+            "-m",
+            "mypy",
+            "--strict",
+            "--config-file",
+            "orchestrator/pyproject.toml",
+            "orchestrator/src/application/stream/xml_tag_detector.py",
+            "orchestrator/src/application/stream/micro_repair_service.py",
+            "orchestrator/src/application/stream/ast_stream_guard.py",
+            "orchestrator/tests/application/test_phase11_stream_guard.py",
+        ],
+    )
+    print(out.rstrip())
+    print()
+    if rc != 0:
+        all_passed = False
+
+    # 3. Check line counts of Phase 11 files (<= 200 lines guard)
+    print(f"{BOLD}[3/4] Verifying Strict SRP File Line Limits (<= 200 lines)...{RESET}")
+    phase11_files = [
+        "orchestrator/src/application/stream/xml_tag_detector.py",
+        "orchestrator/src/application/stream/micro_repair_service.py",
+        "orchestrator/src/application/stream/ast_stream_guard.py",
+        "orchestrator/tests/application/test_phase11_stream_guard.py",
+    ]
+    srp_ok = True
+    for file_path in phase11_files:
+        full_path = os.path.abspath(file_path)
+        if not os.path.exists(full_path):
+            print(f"  {RED}Missing file: {file_path}{RESET}")
+            srp_ok = False
+            continue
+        with open(full_path, "r", encoding="utf-8") as f:
+            lines = len(f.readlines())
+        status = f"{GREEN}PASS{RESET}" if lines <= 200 else f"{RED}FAIL (>200){RESET}"
+        print(f"  • {file_path:<74} -> {lines:>3} lines [{status}]")
+        if lines > 200:
+            srp_ok = False
+    print()
+    if not srp_ok:
+        all_passed = False
+
+    # 4. End-to-end AST Stream Interception & Micro-Repair check
+    print(f"{BOLD}[4/4] Verifying E2E AST Stream Interception & Automatic Code Micro-Repair...{RESET}")
+    try:
+        sys.path.insert(0, os.path.abspath("orchestrator"))
+        import asyncio
+        from collections.abc import AsyncIterator, Sequence
+        from src.adapters.parser.treesitter_adapter import TreeSitterAdapter
+        from src.application.stream.ast_stream_guard import HybridAstStreamGuard
+        from src.application.stream.micro_repair_service import MicroRepairService
+        from src.domain.entities.chat_message import ChatMessage
+        from src.ports.outbound.llm_provider_port import ILLMProvider, LLMGenerationConfig
+
+        class _P11StubLLM(ILLMProvider):
+            async def complete(self, messages: Sequence[ChatMessage], config: LLMGenerationConfig | None = None) -> str:
+                return "package main\n\nfunc ValidGo() {\n    return\n}\n"
+
+            async def stream_chat(self, messages: Sequence[ChatMessage], config: LLMGenerationConfig | None = None) -> AsyncIterator[str]:
+                yield "stub"
+
+        async def _test_p11_e2e() -> bool:
+            parser = TreeSitterAdapter()
+            llm = _P11StubLLM()
+            repair = MicroRepairService(llm, parser)
+            guard = HybridAstStreamGuard(parser, repair)
+
+            async def _stream_with_broken_code() -> AsyncIterator[str]:
+                yield "<thinking>generating Go code</thinking>"
+                yield '<write_to_file path="broken.go">'
+                yield "package main\n\nfunc ValidGo( {\n"
+                yield "    return\n}\n"
+                yield "</write_to_file>"
+                yield "\nDone"
+
+            collected: list[str] = []
+            async for chunk in guard.intercept_stream(_stream_with_broken_code()):
+                collected.append(chunk)
+
+            full_result = "".join(collected)
+            if "func ValidGo( {" in full_result:
+                print("    Failed: Broken code was yielded without micro-repair")
+                return False
+
+            if "func ValidGo() {" not in full_result:
+                print("    Failed: Repaired code was not yielded in output stream")
+                return False
+
+            if '<write_to_file path="broken.go">' not in full_result or "</write_to_file>" not in full_result:
+                print("    Failed: Output missing write_to_file enclosing tags")
+                return False
+
+            return True
+
+        e2e_ok = asyncio.run(_test_p11_e2e())
+        print(f"  • E2E Broken Go Stream Intercepted & Repaired -> [{'PASS' if e2e_ok else 'FAIL'}]")
+        if not e2e_ok:
+            all_passed = False
+    except Exception as exc:
+        print(f"  {RED}Phase 11 E2E verification failed: {exc}{RESET}")
+        all_passed = False
+
+    print()
+    print(f"{BOLD}================================================================={RESET}")
+    if all_passed:
+        print(f"{BOLD}{GREEN}✅ PHASE 11 STREAM AST GUARD & REPAIR: ALL CHECKS PASSED!{RESET}")
+        return True
+    print(f"{BOLD}{RED}❌ PHASE 11 FAILED: Review output above.{RESET}")
+    return False
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Symphonic Phase Verification Runner")
-    parser.add_argument("--phase", type=int, default=1, help="Phase number to verify (implemented: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)")
+    parser.add_argument("--phase", type=int, default=1, help="Phase number to verify (implemented: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)")
     parser.add_argument("--wait", type=int, default=0, help="Wait N seconds for services to become ready")
     parser.add_argument("--interval", type=int, default=5, help="Polling interval when waiting")
     args = parser.parse_args()
@@ -1609,6 +1769,8 @@ def main() -> None:
         sys.exit(0 if run_phase9_checks() else 1)
     if args.phase == 10:
         sys.exit(0 if run_phase10_checks() else 1)
+    if args.phase == 11:
+        sys.exit(0 if run_phase11_checks() else 1)
 
     if args.phase != 1:
         print(f"{YELLOW}Verification for Phase {args.phase} will be registered when Phase {args.phase} is implemented.{RESET}")
