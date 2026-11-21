@@ -11,7 +11,7 @@
 | **فاز ۱** | **زیرساخت و سلامت (`Infrastructure & Health`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | ۶ کانتینر Healthy، VRAM روی `4.55 GiB / 5.10 GB`، مدل `BAAI/bge-small-en-v1.5` تاییدشده در `/models` (`verify_phase.py --phase 1`). |
 | **فاز ۲** | **لایه هسته و پورت‌ها (`Domain & Ports`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | ۱۸ فایل Domain/Ports + ۲۷ تست واحد و گارد معماری AST/SRP، `mypy --strict` بدون خطا (`verify_phase.py --phase 2`). |
 | **فاز ۳** | **آداپتورهای LLM، توکنایزر، مترجم و درگاه OpenAI** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | ۷ فایل سورس + تست‌های فاز ۳ (`32 passed`)، `mypy --strict` بدون خطا در ۳۸ فایل + تست زنده استریم SSE فارسی روی RTX 3050 (`verify_phase.py --phase 3`). |
-| **فاز ۴** | **داشبورد مانیتورینگ دوگانه (`Cockpit Live HUD` + `Phoenix`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `phoenix_otel_adapter.py`، `websocket_hud_broadcaster.py`، `hud_router.py`، `index.html` (Dark Mode با Tailwind و Alpine.js)، ۳۷ تست پاس شده، `mypy --strict` در ۶۳ فایل بدون خطا، اندپوینت‌های `/hud`, `/hud/api/snapshot`, `/hud/api/test-event` تایید شده (`verify_phase.py --phase 4`). |
+| **فاز ۴** | **داشبورد مانیتورینگ دوگانه (`Cockpit Live HUD` + `Phoenix`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `phoenix_otel_adapter.py`، `websocket_hud_broadcaster.py`، `hud_router.py`، `index.html` (Dark Mode با Tailwind و Alpine.js)، پورت `IHudBroadcaster`، هندلینگ خطای ۵۰۳ و Fallback ترجمه، ۴۱ تست پاس شده، `mypy --strict` در ۶۴ فایل بدون خطا، اندپوینت‌های `/hud`, `/hud/api/snapshot`, `/hud/api/test-event` تایید شده (`verify_phase.py --phase 4`). |
 | **فاز ۵** | **پایپ‌لاین پایه و مراحل ۱ تا ۳ (`Sanitizer`, `Prompt Transpiler`, `Intent Router`)** | **آماده شروع** 🚀 | پیاده‌سازی Chain of Responsibility و مراحل S1 تا S3. |
 
 ---
@@ -54,8 +54,8 @@
   4. کارت‌های پایش وضعیت `Circuit Breaker` (ضد لوپ)، `Dependency Interceptor` و `AST Syntax Guard`.
   5. لاگ استریم زنده رویدادهای تلمتری با قابلیت تست مستقیم از طریق دکمه شبیه‌سازی در رابط کاربری.
 * **نتیجه Test Gate فاز ۴ (`py scripts/verify_phase.py --phase 4`):**
-  * `pytest -v`: **`37 passed in 1.79s`** ✅
-  * `mypy --strict`: **`Success: no issues found in 63 source files`** ✅
+  * `pytest -v`: **`41 passed in 1.84s`** ✅ (شامل تست‌های تاب‌آوری ۵۰۳، Session-Id و Fallback ترجمه)
+  * `mypy --strict`: **`Success: no issues found in 64 source files`** ✅
   * تست اندپوینت‌های `/hud` (HTTP 200)، `/hud/api/snapshot` (HTTP 200)، `/hud/api/test-event` (HTTP 200) ✅
 
 ---
