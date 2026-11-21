@@ -123,12 +123,21 @@ class QdrantAdapter(IVectorStore):
                         for v in stack_vals
                     ]
                 )
-            results = await client.search(
-                collection_name=self._collection_name,
-                query_vector=list(query_vector),
-                query_filter=filter_cond,
-                limit=limit,
-            )
+            if hasattr(client, "query_points"):
+                res = await client.query_points(
+                    collection_name=self._collection_name,
+                    query=list(query_vector),
+                    query_filter=filter_cond,
+                    limit=limit,
+                )
+                results = res.points
+            else:
+                results = await client.search(
+                    collection_name=self._collection_name,
+                    query_vector=list(query_vector),
+                    query_filter=filter_cond,
+                    limit=limit,
+                )
             out: list[DocChunk] = []
             for hit in results:
                 p = hit.payload or {}
