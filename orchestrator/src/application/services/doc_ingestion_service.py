@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 
 from src.adapters.parser.markdown_chunker import MarkdownChunker
+from src.domain.entities.doc_chunk import DocChunk
 from src.domain.value_objects.intent_type import TechStack
 from src.ports.outbound.embedding_port import IEmbeddingProvider
 from src.ports.outbound.vector_store_port import IVectorStore
@@ -55,6 +56,13 @@ class DocIngestionService:
         self._embedding_provider = embedding_provider
         self._vector_store = vector_store
 
+    async def _flush_batch(self, chunks: list[DocChunk]) -> int:
+        if not chunks:
+            return 0
+        texts = [chunk.content for chunk in chunks]
+        embeddings = await self._embedding_provider.embed_texts(texts)
+        return await self._vector_store.upsert_chunks(chunks, embeddings)
+
     async def ingest_file(
         self,
         file_path: Path | str,
@@ -75,26 +83,31 @@ class DocIngestionService:
 
         total_saved = 0
         for start in range(0, len(chunks), batch_size):
-            batch = chunks[start : start + batch_size]
-            texts = [chunk.content for chunk in batch]
-            embeddings = await self._embedding_provider.embed_texts(texts)
-            total_saved += await self._vector_store.upsert_chunks(batch, embeddings)
+            total_saved += await self._flush_batch(chunks[start : start + batch_size])
 
         logger.info("Ingested %d chunks for %s (%s)", total_saved, rel_path, stack.value)
         return total_saved
 
-    async def ingest_directory(self, docs_dir: Path | str, batch_size: int = 32) -> int:
-        """Scans docs_dir recursively for markdown files and ingests them into vector store."""
+    async def ingest_directory(self, docs_dir: Path | str, batch_size: int = 64) -> int:
+        """Scans docs_dir recursively and ingests markdown chunks in global batches."""
         root = Path(docs_dir)
         if not root.is_dir():
             logger.warning("DocIngestionService: directory %s does not exist.", root)
             return 0
 
         total_chunks = 0
+        pending: list[DocChunk] = []
         md_files = sorted(set(list(root.rglob("*.md")) + list(root.rglob("*.markdown"))))
         for file_path in md_files:
             stack = resolve_stack_from_path(file_path, root)
-            count = await self.ingest_file(file_path, stack, batch_size=batch_size)
-            total_chunks += count
+            content = file_path.read_text(encoding="utf-8", errors="ignore")
+            chunks = self._chunker.chunk_document(content, source_path=file_path.as_posix(), stack=stack)
+            pending.extend(chunks)
+            while len(pending) >= batch_size:
+                total_chunks += await self._flush_batch(pending[:batch_size])
+                pending = pending[batch_size:]
+
+        if pending:
+            total_chunks += await self._flush_batch(pending)
 
         return total_chunks

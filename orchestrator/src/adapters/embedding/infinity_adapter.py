@@ -37,7 +37,7 @@ class InfinityAdapter(IEmbeddingProvider, IRerankerProvider):
         base_url: str = "http://localhost:7997",
         embed_model: str = "BAAI/bge-small-en-v1.5",
         rerank_model: str = "BAAI/bge-reranker-base",
-        timeout_seconds: float = 10.0,
+        timeout_seconds: float = 30.0,
         in_memory: bool = False,
     ) -> None:
         self._base_url = base_url.rstrip("/")

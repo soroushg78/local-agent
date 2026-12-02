@@ -1,0 +1,17 @@
+## checkdate
+
+Validate a Gregorian date
+
+```php
+boolcheckdate intmonth intday intyear
+```
+
+Checks the validity of the date formed by the arguments. A date is considered valid if each parameter is properly defined.
+
+month The month is between 1 and 12 inclusive. day The day is within the allowed number of days for the given month. Leap years are taken into consideration. year The year is between 1 and 32767 inclusive.
+
+Returns `true` if the date given is valid; otherwise returns `false`.
+
+checkdate example <?php var_dump(checkdate(12, 31, 2000)); var_dump(checkdate(2, 29, 2001)); bool(true) bool(false)
+
+mktime strtotime

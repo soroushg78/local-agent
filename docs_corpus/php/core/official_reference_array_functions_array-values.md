@@ -1,0 +1,17 @@
+## array_values
+
+Return all the values of an array
+
+```php
+arrayarray_values arrayarray
+```
+
+array_values returns all the values from the array and indexes the array numerically.
+
+array The array.
+
+Returns an indexed array of values.
+
+array_values example <?php $array = array("size" => "XL", "color" => "gold"); print_r(array_values($array)); ?> Array ( [0] => XL [1] => gold )
+
+array_keys array_combine

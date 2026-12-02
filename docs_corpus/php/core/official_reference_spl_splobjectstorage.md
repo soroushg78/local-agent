@@ -1,0 +1,5 @@
+# The SplObjectStorage class
+
+The SplObjectStorage class provides a map from objects to data or, by ignoring data, an object set. This dual purpose can be useful in many cases involving the need to uniquely identify objects.
+
+SplObjectStorage as a set <?php // As an object set $s = new SplObjectStorage(); $o1 = new stdClass; $o2 = new stdClass; $o3 = new stdClass; $s->offsetSet($o1); $s->offsetSet($o2); var_dump($s->offsetExists($o1)); var_dump($s->offsetExists($o2)); var_dump($s->offsetExists($o3)); $s->offsetUnset($o2); var_dump($s->offsetExists($o1)); var_dump($s->offsetExists($o2)); var_dump($s->offsetExists($o3)); ?> bool(true) bool(true) bool(false) bool(true) bool(false) bool(false) SplObjectStorage as a map <?php // As a map from objects to data $s = new SplObjectStorage(); $o1 = new stdClass; $o2 = new stdClass; $o3 = new stdClass; $s[$o1] = "data for object 1"; $s[$o2] = array(1,2,3); if (isset($s[$o2])) { var_dump($s[$o2]); } ?> array(3) { [0]=> int(1) [1]=> int(2) [2]=> int(3) }
