@@ -25,6 +25,10 @@ class TechStack(StrEnum):
     TYPESCRIPT = "typescript"
     INERTIA = "inertia"
     PYTHON = "python"
+    MONGODB = "mongodb"
+    POSTGRESQL = "postgresql"
+    MYSQL = "mysql"
+    SQLITE = "sqlite"
     UNKNOWN = "unknown"
 
     @classmethod
@@ -45,5 +49,8 @@ class TechStack(StrEnum):
             "cts": cls.TYPESCRIPT,
             "py": cls.PYTHON,
             "pyi": cls.PYTHON,
+            "sql": cls.POSTGRESQL,
+            "sqlite": cls.SQLITE,
+            "sqlite3": cls.SQLITE,
         }
         return mapping.get(normalized, cls.UNKNOWN)

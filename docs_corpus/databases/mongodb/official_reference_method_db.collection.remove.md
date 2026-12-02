@@ -1,0 +1,279 @@
+=======================================
+
+# db.collection.remove() (mongosh method)
+
+> **Note:** Deprecated ``mongosh`` Method
+
+   This method is deprecated in `~bin.mongosh`. For alternative
+   methods, see `compatibility`.
+
+## Definition
+
+.. method:: db.collection.remove()
+
+   Removes documents from a collection.
+
+   :returns: A `writeresults-remove` object that contains the
+      status of the operation.
+
+## Syntax
+
+``db.collection.remove()`` can have one of two
+syntaxes. ``remove()`` can take a
+query document and an optional ``justOne`` boolean:
+
+```javascript
+db.collection.remove(
+    <query>,
+    <justOne>
+)
+```
+
+Or the method can take a query document and an optional remove
+options document:
+
+.. versionchanged:: 5.0
+
+```javascript
+db.collection.remove(
+    <query>,
+    {
+      justOne: <boolean>,
+      writeConcern: <document>,
+      collation: <document>,
+      let: <document> // Added in MongoDB 5.0
+    }
+)
+```
+
+``db.collection.remove()`` takes the following
+parameters:
+
+## Behavior
+
+.. _remove-wc:
+
+### Write Concern
+
+``remove()`` uses the
+`delete` command, which uses the default :doc:`write concern
+</reference/write-concern>`. To specify a different write concern,
+include the write concern in the options parameter.
+
+### Query Considerations
+
+By default, ``remove()`` removes all documents
+that match the ``query`` expression. Specify the ``justOne`` option to
+limit the operation to removing a single document. To delete a single
+document sorted by a specified order, use the :ref:`findAndModify()
+<findAndModify-wrapper-sorted-remove>` method.
+
+When removing multiple documents, the remove operation may interleave
+with other read or write operations to the collection.
+
+### Time Series Collections
+
+You cannot use ``remove()`` on a
+:term:`time series collection`.
+
+### Sharded Collections
+
+.. |single-modification-operation-names| replace:: ``remove()``
+
+.. |single-modification-operation-option| replace:: ``justOne: true``
+
+To use |single-modification-operation-names| operations for a sharded
+collection that specify the |single-modification-operation-option| option: 
+
+- If you only target one shard, you can use a partial shard key in the query specification or,
+
+- You can provide the :term:`shard key` or the ``_id`` field in the query
+  specification.
+
+### Transactions
+
+.. |operation| replace:: ``remove()``
+
+## Examples
+
+The following are examples of the ``remove()`` method.
+
+### Remove All Documents from a Collection
+
+To remove all documents in a collection, call the ``remove()``
+method with an empty query document ``{}``.
+The following operation deletes all documents from the :doc:`bios
+collection </reference/bios-example-collection>`:
+
+```javascript
+db.bios.remove( { } )
+```
+
+This operation is not equivalent to the
+`~db.collection.drop()` method.
+
+To remove all documents from a collection, it may be more efficient
+to use the `~db.collection.drop()` method to drop the entire
+collection, including the indexes, and then recreate the collection
+and rebuild the indexes.
+
+### Remove All Documents that Match a Condition
+
+To remove the documents that match a deletion criteria, call the
+``remove()`` method with the ``<query>``
+parameter:
+
+The following operation removes all the documents from the collection
+``products`` where ``qty`` is greater than ``20``:
+
+```javascript
+db.products.remove( { qty: { $gt: 20 } } )
+```
+
+### Override Default Write Concern
+
+The following operation to a replica set removes all the documents from
+the collection ``products`` where ``qty`` is greater than ``20`` and
+specifies a `write concern` of ``w: 2``
+with a ``wtimeout`` of 5000 milliseconds. This operation either returns
+after the write propagates to both the primary and one secondary, or
+times out after 5 seconds.
+
+```javascript
+db.products.remove(
+    { qty: { $gt: 20 } },
+    { writeConcern: { w: "majority", wtimeout: 5000 } }
+)
+```
+
+### Remove a Single Document that Matches a Condition
+
+To remove the first document that match a deletion criteria, call the
+``remove()`` method with the ``query``
+criteria and the ``justOne`` parameter set to ``true`` or ``1``.
+
+The following operation removes the first document from the collection
+``products`` where ``qty`` is greater than ``20``:
+
+```javascript
+db.products.remove( { qty: { $gt: 20 } }, true )
+```
+
+### Specify Collation
+
+A collection ``myColl`` has the following documents:
+
+```javascript
+{ _id: 1, category: "café", status: "A" }
+{ _id: 2, category: "cafe", status: "a" }
+{ _id: 3, category: "cafE", status: "a" }
+```
+
+The following operation includes the `collation`
+option:
+
+```javascript
+db.myColl.remove( 
+   { category: "cafe", status: "A" }, 
+   { collation: { locale: "fr", strength: 1 } }
+)
+```
+
+.. _db.collection.remove-let-example:
+
+### Use Variables in ``let``
+
+.. |let-option| replace:: `let`
+
+.. versionadded:: 5.0
+
+To define variables that you can access elsewhere in the command, use
+the |let-option| option.
+
+> **Note:** 
+
+   To filter results using a variable, you must access the variable
+   within the `$expr` operator.
+
+Create a collection ``cakeFlavors``:
+
+```javascript
+db.cakeFlavors.insertMany( [
+   { _id: 1, flavor: "chocolate" },
+   { _id: 2, flavor: "strawberry" },
+   { _id: 3, flavor: "cherry" }
+] )
+```
+
+The following example defines a ``targetFlavor`` variable in ``let`` and
+uses the variable to delete the strawberry cake flavor:
+
+```javascript
+db.cakeFlavors.remove(
+   { $expr: { $eq: [ "$flavor", "$$targetFlavor" ] } },
+   { let : { targetFlavor: "strawberry" } }
+)
+```
+
+.. _writeresults-remove:
+
+## WriteResult
+
+### Successful Results
+
+``remove()`` returns a `WriteResult`
+object that contains the status of the operation. Upon success, the
+`WriteResult` object contains information on the number of
+documents removed:
+
+```javascript
+WriteResult({ "nRemoved" : 4 })
+```
+
+.. seealso::
+
+   :data:`WriteResult.nRemoved`
+
+### Write Concern Errors
+
+If ``remove()`` encounters write
+concern errors, the results include the
+:data:`WriteResult.writeConcernError` field:
+
+```javascript
+WriteResult({
+  "nRemoved" : 7,
+  "writeConcernError" : {
+    "code" : 64,
+    "codeName" : "WriteConcernTimeout",
+    "errmsg" : "waiting for replication timed out",
+    "errInfo" : {
+      "wtimeout" : true,
+      "writeConcern" : { 
+        "w" : "majority",
+        "wtimeout" : 1,
+        "provenance" : "getLastErrorDefaults"
+      }
+    }
+  }
+})
+```
+
+.. seealso::
+
+   - :data:`WriteResult.writeConcernError`
+
+### Errors Unrelated to Write Concern
+
+If ``remove()`` encounters a non-write
+concern error, the results include :data:`WriteResult.writeError` field:
+
+```javascript
+WriteResult({
+   "nRemoved" : 0,
+   "writeError" : {
+      "code" : 2,
+      "errmsg" : "unknown top level operator: $invalidFieldName"
+   }
+})
+```

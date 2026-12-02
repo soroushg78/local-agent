@@ -1,0 +1,266 @@
+========================
+
+# $set (aggregation stage)
+
+## Definition
+
+> **Note:** Disambiguation
+
+   The following page refers to the aggregation stage
+   ``$set``. For the update operator `$set`, see `$set`.
+
+.. pipeline:: $set
+
+   Adds new fields to documents. ``$set`` outputs documents that
+   contain all existing fields from the input documents and the
+   new fields.
+
+   The ``$set`` stage is an alias for `$addFields`.
+
+   Both stages are equivalent to a `$project` stage that
+   explicitly specifies all existing fields in the input documents and
+   adds the new fields.
+
+## Compatibility
+
+.. |operator-method| replace:: ``$set``
+
+You can use |operator-method| for deployments hosted in the following
+environments:
+
+- `{+atlas+} 
+  <https://www.mongodb.com/docs/atlas>`__: The fully
+  managed service for MongoDB deployments in the cloud
+
+- `MongoDB Enterprise`: The
+  subscription-based, self-managed version of MongoDB
+- `MongoDB Community`: The
+  source-available, free-to-use, and self-managed version of MongoDB
+
+## Syntax
+
+``$set`` has the following form:
+
+```javascript
+{ $set: { <newField>: <expression>, ... } }
+```
+
+Specify the name of each field to add and set its value to an
+`aggregation expression` or an empty object.
+
+> **Note:** 
+
+   If the new field name matches an existing field name
+   (including ``_id``), ``$set`` overwrites that field's value
+   with the specified expression.
+
+## Behavior
+
+- ``$set`` appends new fields to existing documents. You can
+  include one or more ``$set`` stages in an aggregation operation.
+
+- You can use ``$set`` with embedded objects. You can set a value to
+  an aggregation expression or to an empty object. For example, the following
+  nested objects are accepted:
+
+  .. code-block:: javascript
+
+     {$set: { a: { b: { } } } }
+
+  To add fields to embedded documents (including documents in
+  arrays), use dot notation. See :ref:`example
+  <set-add-field-to-embedded>`.
+
+- To add an element to an existing array field with ``$set``, use
+  `$concatArrays`. See :ref:`example
+  <set-add-element-to-array>`.
+
+## Examples
+
+.. tabs-drivers::
+
+   .. tab::
+      :tabid: shell
+
+      .. include:: /includes/sample-data-usage.rst
+
+      Using Two ``$set`` Stages
+
+      The following operation uses two ``$set`` stages to
+      include three new fields in the output documents:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/stages/set/two-stages.snippet.set-two-stages.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/stages/set/two-stages-output.sh
+            :language: javascript
+
+      First Stage (``$set``):
+         The first ``$set`` stage adds two fields:
+         ``imdbScoreScaled``, which multiplies the IMDB rating by
+         ``10``, and ``runtimeHours``, which divides the runtime by
+         ``60`` and rounds down to the nearest integer.
+
+      Second Stage (``$set``):
+         The second ``$set`` stage adds ``totalScore``,
+         which sums ``imdbScoreScaled`` and ``runtimeHours``
+         computed in the previous stage.
+
+      Adding Fields to an Embedded Document
+
+      .. _set-add-field-to-embedded:
+
+      Use dot notation to add new fields to embedded documents.
+
+      The following aggregation operation adds a new field
+      ``normalizedRating`` to the embedded document ``imdb``:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/stages/set/embedded-doc.snippet.set-embedded-doc.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/stages/set/embedded-doc-output.sh
+            :language: javascript
+
+      Overwriting an Existing Field
+
+      The following ``$set`` operation overwrites the ``rated``
+      field:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/stages/set/overwrite-field.snippet.set-overwrite-field.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/stages/set/overwrite-field-output.sh
+            :language: javascript
+
+      You can replace one field with another. The following operation
+      replaces ``_id`` with the ``title`` field value, then sets ``title``
+      to the string ``"movie"``:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/stages/set/field-substitution.snippet.set-field-substitution.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/stages/set/field-substitution-output.sh
+            :language: javascript
+
+      .. _set-add-element-to-array:
+
+      Add Element to an Array
+
+      To add an element to an existing array field, use
+      `$concatArrays` with ``$set``. The following operation
+      replaces the ``genres`` field with a new array that concatenates
+      the current ``genres`` array with ``[ "Classic" ]``:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/stages/set/add-to-array.snippet.set-add-to-array.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/stages/set/add-to-array-output.sh
+            :language: javascript
+
+      Creating a New Field with Existing Fields
+
+      The following aggregation operation adds a new field
+      ``titleWithYear`` to each document that concatenates the
+      movie title with its release year:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/stages/set/new-field.snippet.set-new-field.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/stages/set/new-field-output.sh
+            :language: javascript
+
+   .. tab::
+      :tabid: csharp
+
+      .. sharedinclude:: dbx/csharp/aggregation/rst-files/sample-data-mflix-intro.rst
+
+      The following ``Movie`` class models the documents in the
+      ``sample_mflix.movies`` collection:
+
+      .. literalinclude:: /code-examples/tested/csharp/driver/Aggregation/Builders/Movie.snippet.movie-class.cs
+         :language: csharp
+
+      .. sharedinclude:: dbx/csharp/aggregation/rst-files/method-intro.rst
+
+         .. replacement:: stage-name
+
+            ``$set``
+
+         .. replacement:: method-name-and-link
+
+            `Set() <{+csharp-api-docs+}/MongoDB.Driver/MongoDB.Driver.PipelineStageDefinitionBuilder.Set.html>`__
+
+         .. replacement:: stage-specific-info
+
+         .. replacement:: method-description
+
+            matches on the ``Movie`` document with the title
+            ``"The Godfather"`` and sets its ``Rated`` field to
+            ``"UNRATED"``:
+
+         .. replacement:: more-method-description
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/csharp/driver/Aggregation/Builders/Set.snippet.set.cs
+            :language: csharp
+            :category: usage example
+
+         .. output:: /code-examples/tested/csharp/driver/Aggregation/Builders/OutputFiles/SetOutput.txt
+            :language: json
+            :visible: false
+
+   .. tab::
+      :tabid: nodejs
+
+      .. include:: /includes/driver-examples/node/aggregation/sample-mflix.rst
+
+      .. include:: /includes/driver-examples/node/aggregation/stage-intro.rst
+
+         .. replacement:: stage-name
+
+            ``$set`` 
+
+         .. replacement:: stage-specific-info
+         
+         .. replacement:: method-description
+
+            sets the value of the ``lastupdated`` field in each ``movie``
+            document to the value of the ``Date`` object
+
+         .. replacement:: more-method-description
+
+      .. literalinclude:: /includes/driver-examples/node/aggregation/examples.js
+         :start-after: //start set
+         :end-before: //end set
+         :language: javascript
+         :dedent: 2
+
+## Learn More
+
+For related stages, see `$addFields`.

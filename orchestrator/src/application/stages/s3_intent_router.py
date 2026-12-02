@@ -73,6 +73,8 @@ class SemanticIntentRouterStage(IPipelineStage):
                 self._append_unique(detected, TechStack.TYPESCRIPT, TechStack.JAVASCRIPT)
             elif ext in ("ts", "mts", "cts"):
                 self._append_unique(detected, TechStack.JAVASCRIPT)
+            elif ext == "sql":
+                self._append_unique(detected, TechStack.MYSQL, TechStack.SQLITE)
 
         keyword_maps: tuple[tuple[str, tuple[TechStack, ...]], ...] = (
             (r"\b(?:golang|goroutines?|channels?)\b|\bgo\b", (TechStack.GOLANG,)),
@@ -86,10 +88,18 @@ class SemanticIntentRouterStage(IPipelineStage):
                 r"\b(?:python|fastapi|pydantic|pandas|polars|numpy|qdrant|redis|falkordb|sqlalchemy|httpx|asyncio|uvicorn|pytest)\b",
                 (TechStack.PYTHON,),
             ),
+            (r"\b(?:mongodb|mongo|mongosh|bson|objectid)\b", (TechStack.MONGODB,)),
+            (r"\b(?:postgresql|postgres|psql|pgvector|jsonb|plpgsql)\b", (TechStack.POSTGRESQL,)),
+            (r"\b(?:mysql|innodb|mysqldump|mariadb)\b", (TechStack.MYSQL,)),
+            (r"\b(?:sqlite|sqlite3|fts5|pragma)\b", (TechStack.SQLITE,)),
         )
         for pattern, stacks in keyword_maps:
             if re.search(pattern, prompt_lower):
                 self._append_unique(detected, *stacks)
+
+        if not any(s in detected for s in (TechStack.POSTGRESQL, TechStack.MYSQL, TechStack.SQLITE, TechStack.MONGODB)):
+            if re.search(r"\b(?:sql|select\s+.+\s+from|inner\s+join|left\s+join|group\s+by|database\s+query)\b", prompt_lower):
+                self._append_unique(detected, TechStack.POSTGRESQL, TechStack.MYSQL, TechStack.SQLITE)
 
         return detected if detected else [TechStack.UNKNOWN]
 

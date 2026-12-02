@@ -1,0 +1,125 @@
+.. _users:
+.. _authentication-client-users:
+
+# Users in Self-Managed Deployments
+
+   
+To authenticate a client in MongoDB, you must add a corresponding user
+to MongoDB.
+
+## User Management
+
+You can add a user with the `db.createUser()` method using
+`~bin.mongosh`. The first user you create must have privileges
+to create other users. The :authrole:`userAdmin` or
+:authrole:`userAdminAnyDatabase` role both confer the privilege to
+create other users.
+
+.. seealso::
+
+   `/tutorial/create-users`
+
+You can grant a user privileges by assigning :doc:`roles
+</core/authorization>` to the user when you create the user. You can
+also grant or revoke roles and update passwords by updating
+existing users. For a full list of user management methods, see
+`user-management-methods`.
+
+.. seealso::
+
+   `/tutorial/manage-users-and-roles`
+
+.. _authentication-database:
+.. _user-authentication-database:
+
+## Authentication Database
+
+The database where you add a user is its authentication database.
+
+A user's privileges are not limited to their authentication database
+and can span multiple databases. For more information on roles, see
+`/core/authorization`.
+
+A user's name and authentication database serve as a unique identifier
+for that user. MongoDB associates a user with a unique ``userId`` upon
+creation in MongoDB. However, `LDAP managed users`
+created on an LDAP server do not have an associated document in the
+`system.users` collection, and
+therefore don't have a :data:`~admin.system.users.userId` field
+associated with them.
+
+If two users have the same name but are created in different databases,
+they are two separate users. If you want to have a single user with
+permissions on multiple databases, create a single user with a role for
+each applicable database.
+
+## Centralized User Data
+
+MongoDB stores all user information, including :data:`name
+<admin.system.users.user>`, :data:`password
+<admin.system.users.credentials>`, and the user's :data:`authentication
+database <admin.system.users.db>`, in the :doc:`system.users
+</reference/system-users-collection>` collection in the ``admin``
+database.
+
+Do not modify this collection directly. To manage users, use the
+designated `user management commands`.
+
+.. _sharding-localhost:
+.. _sharding-security:
+
+## Sharded Cluster Users
+
+To create users for a sharded cluster, connect to a
+`~bin.mongos` instance and add the users. To authenticate as a
+user created on a `~bin.mongos` instance, you must authenticate
+through a `~bin.mongos` instance.
+
+In sharded clusters, MongoDB stores user configuration data in the
+``admin`` database of the :term:`config servers <config server>`.
+
+.. _shard-local-users:
+
+### Shard Local Users
+
+Some maintenance operations, such as `compact` or 
+`rs.reconfig()`, require direct connections to specific shards in a 
+sharded cluster. To perform these operations, you must connect directly to the 
+shard and authenticate as a *shard local* administrative user.
+
+To create a *shard local* administrative user, connect directly to the
+primary of the shard and create the user. For instructions on how to
+create a shard local user administrator see the
+`/tutorial/deploy-sharded-cluster-with-keyfile-access-control`
+tutorial.
+
+MongoDB stores *shard local* users in the ``admin`` database of the
+shard itself. These *shard local* users are independent from
+the users added to the sharded cluster through a `~bin.mongos`.
+*Shard local* users are local to the shard and are inaccessible by
+`~bin.mongos`.
+
+Starting in MongoDB 8.0, you can use the 
+:authrole:`directShardOperations` role to perform maintenance operations 
+that require you to execute commands directly against a shard.
+
+Direct connections to a shard should only be used for shard-specific
+maintenance and configuration. In general, clients must connect to the sharded
+cluster through the `~bin.mongos`.
+
+> **Note:** 
+
+   Running commands using the ``directShardOperations`` role can
+   cause your cluster to stop working correctly and may cause data
+   corruption. Only use the ``directShardOperations`` role for
+   maintenance purposes or under the guidance of MongoDB support.
+   Stop using the ``directShardOperations`` role when you finish
+   performing maintenance operations.
+
+.. toctree::
+   :titlesonly:
+   :hidden:
+
+   Create </tutorial/create-users>
+   Authenticate </tutorial/authenticate-a-user>
+   List </tutorial/list-users>

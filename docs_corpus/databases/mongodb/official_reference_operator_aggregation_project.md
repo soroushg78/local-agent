@@ -1,0 +1,811 @@
+============================
+
+# $project (aggregation stage)
+
+## Definition
+
+.. pipeline:: $project
+
+   Passes the documents with the requested fields to the
+   next stage in the pipeline. The specified fields can be existing
+   fields from the input documents or new computed fields.
+
+   ``$project`` can:
+
+   - Include fields from the input documents.
+   - Suppress the ``_id`` field.
+   - Add new fields or reset the values of existing fields.
+   - Exclude fields from the input documents.
+
+## Compatibility
+
+.. |operator-method| replace:: ``$project``
+
+You can use |operator-method| for deployments hosted in the following
+environments:
+
+- `{+atlas+} 
+  <https://www.mongodb.com/docs/atlas>`__: The fully
+  managed service for MongoDB deployments in the cloud
+
+- `MongoDB Enterprise`: The
+  subscription-based, self-managed version of MongoDB
+- `MongoDB Community`: The
+  source-available, free-to-use, and self-managed version of MongoDB
+
+## Syntax
+
+``$project`` has the following form:
+
+```javascript
+{ $project: { <specification(s)> } }
+```
+
+The ``$project`` specifications have the following forms:
+
+## Behavior
+
+### Include Fields
+
+- By default, output documents include the ``_id`` field. To include
+  other fields from the input documents, specify them explicitly in
+  ``$project``.
+
+- If you specify an inclusion of a field that does not exist in the
+  document, ``$project`` ignores that field inclusion and
+  does not add the field to the document.
+
+### _id Field
+
+By default, the ``_id`` field is included in the output documents.
+To exclude the ``_id`` field from the output documents, you
+must explicitly suppress the ``_id`` field in
+``$project``.
+
+### Exclude Fields
+
+If you exclude a field, all other fields appear in the output
+documents.
+
+```javascript
+{ $project: { "<field1>": 0, "<field2>": 0, ... } } // Return all but the specified fields
+```
+
+If you exclude a field other than ``_id``, you cannot
+use other ``$project`` specification forms. If you
+exclude fields, you cannot also specify the inclusion of fields, reset
+the value of existing fields, or add new fields. This restriction does not
+apply to conditional exclusion of a field using the
+:variable:`REMOVE` variable.
+
+To exclude fields, you can also use `$unset`.
+
+.. _remove-var:
+
+### Exclude Fields Conditionally
+
+You can use the variable :variable:`REMOVE` in aggregation expressions
+to conditionally suppress a field. For an example, see
+`remove-example`.
+
+### Add New Fields or Reset Existing Fields
+
+> **Note:** 
+
+   MongoDB also provides `$addFields` to add new fields to
+   the documents.
+
+To add a new field or to reset the value of an existing field, specify
+the field name and set its value to an expression. For more
+information on expressions, see `aggregation-expressions`.
+
+### Literal Values
+
+To set a field to a numeric or boolean literal rather than an
+expression that resolves to a literal, use the `$literal`
+operator. Otherwise, ``$project`` treats the literal as a flag
+for including or excluding the field.
+
+### Field Rename
+
+By specifying a new field and setting its value to the field path of an
+existing field, you can effectively rename a field.
+
+### New Array Fields
+
+The ``$project`` stage supports using the square brackets ``[]``
+to directly create new array fields. If you specify array fields that do
+not exist in a document, the operation substitutes ``null`` as the value
+for that field. For an example, see
+`example-project-new-array-fields`.
+
+You cannot use an array index with the `$project` stage.
+
+### Embedded Document Fields
+
+To project, add, or reset a field within an embedded
+document, you can use :term:`dot notation`:
+
+```javascript
+"contact.address.country": <1 or 0 or expression>
+```
+
+You can also nest the fields:
+
+```javascript
+contact: { address: { country: <1 or 0 or expression> } }
+```
+
+When you nest fields, you *cannot* use dot notation inside the
+embedded document to specify the field. For example, ``contact: {
+"address.country": <1 or 0 or expression> }`` is *invalid*.
+
+### Path Collision Errors in Embedded Fields
+
+You cannot specify both an embedded document and a field within that
+embedded document in the same projection.
+
+The following ``$project`` stage fails with a ``Path collision``
+error because it attempts to project both the embedded ``contact``
+document and the ``contact.address.country`` field:
+
+```javascript
+{ $project: { contact: 1, "contact.address.country": 1 } }
+```
+
+The error occurs regardless of the order in which you specify the
+parent and embedded field. The following ``$project`` fails
+with the same error:
+
+```javascript
+{ $project: { "contact.address.country": 1, contact: 1 } }
+```
+
+### $project Stage Placement
+
+.. |$project| replace:: ``$project``
+
+When you use a |$project| stage it should typically be the last stage in
+your pipeline, used to specify which fields to return to the client.
+
+Using a ``$project`` stage at the beginning or middle of a pipeline to
+reduce the number of fields passed to subsequent pipeline stages is
+unlikely to improve performance, because the database performs this
+optimization automatically.
+
+### Empty Specification
+
+MongoDB returns an error if the ``$project`` stage is passed an
+empty document.
+
+For example, the following pipeline returns an error:
+
+```javascript
+db.myCollection.aggregate( [ {
+   $project: { }
+} ] )
+```
+
+### Array Index
+
+You cannot use an array index with the `$project` stage.
+
+## Examples
+
+The examples on this page use data from the :ref:`sample_mflix dataset
+<sample-mflix>`. For details on how to load this dataset into your self-managed
+MongoDB deployment, see `Load the Sample Dataset`.
+If you made any modifications to the sample databases, you may need to drop and
+recreate the databases to run the examples on this page. 
+
+.. tabs-drivers::
+
+   .. tab::
+      :tabid: shell
+
+      Include Specific Fields in Output Documents
+
+      The following ``$project`` stage includes only the
+      ``_id``, ``title``, and ``rated`` fields:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/include-fields.snippet.include-fields.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/include-fields-output.sh
+            :language: javascript
+
+      .. _project-suppress-id-field:
+      
+      Suppress _id Field in the Output Documents
+
+      MongoDB includes the ``_id`` field by default. To exclude the
+      ``_id`` field from the ``$project`` stage, set the
+      ``_id`` field to ``0`` in the projection document.
+
+      The following ``$project`` stage excludes the ``_id``
+      field but includes the ``title`` and ``rated`` fields:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/suppress-id.snippet.suppress-id.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/suppress-id-output.sh
+            :language: javascript
+
+      Exclude Fields from Output Documents
+
+      The following ``$project`` stage excludes the ``rated``
+      field from the output:
+
+      .. literalinclude:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/exclude-fields.snippet.exclude-fields.js
+         :language: javascript
+         :category: usage example
+
+      Alternatively, use the `$unset` stage to exclude
+      fields.
+
+      Exclude Fields from Embedded Documents
+
+      The following ``$project`` stage excludes the ``imdb.id`` and ``type``
+      fields from the output:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/exclude-embedded-fields.snippet.exclude-embedded-fields.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/exclude-embedded-fields-output.sh
+            :language: javascript
+
+      Alternatively, you can nest the exclusion specification in a
+      document:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/exclude-embedded-fields-nested.snippet.exclude-embedded-fields-nested.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/exclude-embedded-fields-output.sh
+            :language: javascript
+
+      Alternatively, use the `$unset` stage to exclude
+      fields.
+
+      .. _remove-example:
+
+      Conditionally Exclude Fields
+
+      You can use the variable :variable:`REMOVE` in aggregation expressions
+      to conditionally suppress a field.
+
+      The following ``$project`` stage uses the
+      :variable:`REMOVE` variable to exclude the ``imdb.votes`` field
+      if it equals ``null`` or is an empty string:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/conditional-exclude-fields.snippet.conditional-exclude-fields.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/conditional-exclude-fields-output.sh
+            :language: javascript
+
+      Because ``imdb.votes`` is an empty string for this document,
+      MongoDB excludes the field from the output.
+
+      .. tip:: Comparison with $addFields
+
+         .. include:: /includes/aggregation/agg-project-remove-fields-compare.rst
+
+         To see an example using ``$$REMOVE`` in an ``$addFields`` stage, see
+         `addFields-remove-example`.
+
+      Include Specific Fields from Embedded Documents
+
+      Documents in the ``movies`` collection contain an embedded
+      ``imdb`` document with the ``rating``, ``votes``, and
+      ``id`` fields. To include only the ``rating`` field from the
+      ``imdb`` document, use :term:`dot notation`:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/include-embedded-fields.snippet.include-embedded-fields.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/include-embedded-fields-output.sh
+            :language: javascript
+
+      Or, nest the inclusion specification in a document:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/include-embedded-fields-nested.snippet.include-embedded-fields-nested.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/include-embedded-fields-output.sh
+            :language: javascript
+
+      Include Computed Fields
+
+      The following ``$project`` stage adds the
+      ``leadActor`` and ``releaseYear`` fields:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/computed-fields.snippet.computed-fields.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/computed-fields-output.sh
+            :language: javascript
+
+      .. _example-project-new-array-fields:
+
+      Project New Array Fields
+
+      The following operation projects the ``year`` and
+      ``runtime`` fields as elements in a new ``myArray`` field:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/new-array-fields.snippet.new-array-fields.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/new-array-fields-output.sh
+            :language: javascript
+
+      If the array specification includes fields that are non-existent
+      in a document, the operation substitutes ``null`` as the value
+      for that field.
+
+      For example, with the same document as above, the following
+      operation projects the fields ``year``, ``runtime``, and a
+      non-existing field ``$someField`` as elements in a new field
+      ``myArray``:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/new-array-fields-null.snippet.new-array-fields-null.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/expressions/project/new-array-fields-null-output.sh
+            :language: javascript
+
+   .. tab::
+      :tabid: csharp
+
+      .. sharedinclude:: dbx/csharp/aggregation/rst-files/sample-data-mflix-intro.rst
+
+      To add a ``$project`` stage with the {+csharp-driver-full+}, call
+      the ``Project()`` method on a ``PipelineDefinition`` object and
+      pass a ``ProjectionDefinitionBuilder<TDocument>`` object.
+      ``TDocument`` is the class that represents the collection's
+      documents.
+
+      Include Specific Fields in Output Documents
+
+      To include specific fields when you use the .NET/C# driver, call the
+      ``Include()`` method on the projection builder. You can chain ``Include()`` calls
+      to include multiple fields.
+
+      The following code example produces a document that includes only the ``_id``,
+      ``plot``, and ``title`` fields:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/csharp/driver/Aggregation/Builders/Project.snippet.include.cs
+            :language: csharp
+            :category: usage example
+
+         .. output:: /code-examples/tested/csharp/driver/Aggregation/Builders/OutputFiles/IncludeOutput.txt
+            :language: json
+            :visible: false
+
+      Exclude Fields from Output Documents
+
+      To exclude a field from the result documents when you use the .NET/C# driver, call the
+      ``Exclude()`` method on the projection builder. You can chain ``Exclude()`` calls
+      to exclude multiple fields.
+
+      The following code example produces a document that excludes the ``Type`` field:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/csharp/driver/Aggregation/Builders/Project.snippet.exclude-fields.cs
+            :language: csharp
+            :category: usage example
+
+         .. output:: /code-examples/tested/csharp/driver/Aggregation/Builders/OutputFiles/ExcludeFieldsOutput.txt
+            :language: json
+            :visible: false
+
+      By default, result documents include the ``_id`` field. The
+      following example excludes ``_id`` but includes the ``plot`` and
+      ``title`` fields:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/csharp/driver/Aggregation/Builders/Project.snippet.exclude-id.cs
+            :language: csharp
+            :category: usage example
+
+         .. output:: /code-examples/tested/csharp/driver/Aggregation/Builders/OutputFiles/ExcludeIdOutput.txt
+            :language: json
+            :visible: false
+
+      Exclude Fields from Embedded Documents
+
+      To exclude a field in an embedded document when using the .NET or
+      .NET/C# driver, call the ``Exclude()`` method on the projection builder
+      and pass the path to the corresponding class property. You can
+      chain ``Exclude()`` calls to exclude multiple fields.
+
+      The following code example produces a document that excludes the ``imdb.id``
+      and ``type`` fields:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/csharp/driver/Aggregation/Builders/Project.snippet.exclude-fields-embedded.cs
+            :language: csharp
+            :category: usage example
+
+         .. output:: /code-examples/tested/csharp/driver/Aggregation/Builders/OutputFiles/ExcludeFieldsEmbeddedOutput.txt
+            :language: json
+            :visible: false
+
+      .. note:: Use Strings for Embedded ID Fields
+
+         To project an ID field in an embedded document, specify the field
+         name as a string, not a lambda expression.
+
+      Conditionally Exclude Fields
+
+      You can use the variable :variable:`REMOVE` in aggregation expressions
+      to conditionally suppress a field:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/csharp/driver/Aggregation/Builders/Project.snippet.exclude-fields-conditional.cs
+            :language: csharp
+            :category: usage example
+
+         .. output:: /code-examples/tested/csharp/driver/Aggregation/Builders/OutputFiles/ExcludeFieldsConditionalOutput.txt
+            :language: json
+            :visible: false
+
+      .. note:: No Builder for Conditional Exclusion
+
+         The preceding example uses ``BsonDocument`` objects because the
+         .NET/C# driver does not provide a builder to conditionally
+         exclude fields. Other MongoDB language drivers might support
+         this feature. See the `MongoDB driver documentation
+         <https://www.mongodb.com/docs/drivers/>`__ for more
+         information.
+
+      Include Computed Fields
+
+      To include computed fields in the result documents when you use the .NET/C# driver,
+      call the ``Expression()`` method on the projection builder and pass an expression
+      that includes the computed fields. For added type safety, you can define a model
+      class for the result documents, like the following ``ProjectedMovie`` class:
+
+      .. literalinclude:: /code-examples/tested/csharp/driver/Aggregation/Builders/Project.snippet.projected-movie-class.cs
+         :language: csharp
+         :category: usage example
+
+      The following code example produces a document that includes multiple computed
+      fields:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/csharp/driver/Aggregation/Builders/Project.snippet.include-fields-computed.cs
+            :language: csharp
+            :category: usage example
+
+         .. output:: /code-examples/tested/csharp/driver/Aggregation/Builders/OutputFiles/IncludeFieldsComputedOutput.txt
+            :language: json
+            :visible: false
+
+      Project New Array Fields
+
+      To project new array fields in the result documents when you use the .NET/C# driver,
+      call the ``Expression()`` method on the projection builder and pass an expression
+      that includes the new array fields. For added type safety, you can define a model
+      class for the result documents, like the following ``ProjectedMovie`` class:
+
+      .. literalinclude:: /code-examples/tested/csharp/driver/Aggregation/Builders/Project.snippet.projected-movie-class.cs
+         :language: csharp
+         :category: usage example
+
+      The following code example produces documents that include a new array field,
+      ``crew``, which contains values from the ``directors`` and ``writers`` fields:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/csharp/driver/Aggregation/Builders/Project.snippet.new-array-fields.cs
+            :language: csharp
+            :category: usage example
+
+         .. output:: /code-examples/tested/csharp/driver/Aggregation/Builders/OutputFiles/NewArrayFieldsOutput.txt
+            :language: json
+            :visible: false
+
+      If the array specification includes fields that do not exist in a
+      document, the pipeline substitutes ``null`` as the value for that
+      field. For example, the following code example projects the fields ``directors``, ``writers``,
+      and a non-existent field, ``makeupArtists``, as elements in a new field named ``crew``:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/csharp/driver/Aggregation/Builders/Project.snippet.non-existent-new-array-fields.cs
+            :language: csharp
+            :category: usage example
+
+         .. output:: /code-examples/tested/csharp/driver/Aggregation/Builders/OutputFiles/NonExistentNewArrayFieldsOutput.txt
+            :language: json
+            :visible: false
+
+      .. note:: Builders Class Prevents Missing Fields
+
+         The preceding example uses ``BsonDocument`` objects because the .NET/C# driver
+         returns a compile-time error if you try to use builders to add a missing field to
+         an array. Other MongoDB language drivers might support this feature. See the
+         `MongoDB driver documentation <https://www.mongodb.com/docs/drivers/>`__ for more
+         information.
+
+   .. tab::
+      :tabid: nodejs
+
+      .. include:: /includes/driver-examples/node/aggregation/sample-mflix.rst
+
+      To use the {+node-driver-full+} to add a ``$project`` stage to an
+      aggregation pipeline, use the ``$project`` operator in a pipeline object.
+
+      The following sections show how to customize the output documents of the
+      ``$project`` stage.
+
+      Include Specific Fields in Output Documents
+
+      To include specific fields, set the value of the field to ``1`` in the
+      ``$project`` stage.
+
+      The following example returns documents that include only the ``_id``,
+      ``plot``, and ``title`` fields:
+
+      .. literalinclude:: /includes/driver-examples/node/projection/projectionExamples.js
+         :language: javascript
+         :dedent: 2
+         :start-after: //start project
+         :end-before: //end project
+
+      The output documents resemble the following example:
+
+      .. code-block:: javascript
+         :copyable: false
+
+         {
+           _id: new ObjectId('573a1390f29313caabcd42e8'),
+           plot: 'A group of bandits stage a brazen train hold-up, only to find a
+                     determined posse hot on their heels.',
+           title: 'The Great Train Robbery'
+         }
+
+      Exclude Fields from Output Documents
+
+      To exclude specific fields, set the value of the field to ``0`` in the
+      ``$project`` stage.
+
+      The following example returns documents that exclude the ``type`` field:
+
+      .. literalinclude:: /includes/driver-examples/node/projection/projectionExamples.js
+         :language: javascript
+         :dedent: 2
+         :start-after: //start projectExclude
+         :end-before: //end projectExclude
+
+      By default, result documents include the ``_id`` field. The
+      following example returns documents that exclude the ``_id`` field
+      but include the ``plot`` and ``title`` fields:
+
+      .. literalinclude:: /includes/driver-examples/node/projection/projectionExamples.js
+         :language: javascript
+         :dedent: 2
+         :start-after: //start projectExcludeID
+         :end-before: //end projectExcludeID
+
+      The output documents resemble the following example:
+
+      .. code-block:: javascript
+         :copyable: false
+
+         {
+           plot: 'A group of bandits stage a brazen train hold-up, only to find a
+                     determined posse hot on their heels.',
+           title: 'The Great Train Robbery'
+         }
+
+      Exclude Fields from Embedded Documents
+
+      To exclude a field in an embedded document, set value of the field path to
+      ``0`` in the ``$project`` stage.
+
+      .. note:: Use Strings for Embedded Fields
+
+         To project a field in an embedded document, specify the field
+         path as a string.
+
+      The following example returns documents that exclude the ``imdb.id``
+      and ``type`` fields:
+
+      .. literalinclude:: /includes/driver-examples/node/projection/projectionExamples.js
+         :language: javascript
+         :dedent: 2
+         :start-after: //start projectExcludeEmbedded
+         :end-before: //end projectExcludeEmbedded
+
+      The output documents resemble the following example:
+
+      .. code-block:: javascript
+         :copyable: false
+
+         {
+           plot: 'A group of bandits stage a brazen train hold-up, only to find a
+                     determined posse hot on their heels.',
+           title: 'The Great Train Robbery',
+           imdb: { rating: 7.4000000000000004, votes: 9847 }
+         }
+
+      Conditionally Exclude Fields
+
+      To conditionally exclude a field, assign conditional logic that includes
+      the variable :variable:`REMOVE` to the field name.
+
+      .. literalinclude:: /includes/driver-examples/node/projection/projectionExamples.js
+         :language: javascript
+         :dedent: 2
+         :start-after: //start projectConditional
+         :end-before: //end projectConditional
+
+      If a document contains the ``imdb.votes`` field, the pipeline returns
+      documents that resemble the following example output:
+
+      .. code-block:: javascript
+         :copyable: false
+
+         {
+           _id: new ObjectId('573a1390f29313caabcd42e8'),
+           title: 'The Great Train Robbery',
+           imdb: { rating : 7.4000000000000004, id: 439, votes: 9847 }
+         }
+
+      If a document does not contain the ``imdb.votes`` field, the pipeline
+      returns documents that resemble the following example output:
+
+      .. code-block:: javascript
+         :copyable: false
+
+         {
+           _id: new ObjectId('573a1390f29313caabcd42e8'), 
+           title: 'This Is Spinal Tap',
+           imdb: { rating: 8.0, id: 88258 }
+         }
+
+      Include Computed Fields
+
+      To include computed fields in the result documents, assign an expression
+      to the field that stores the results.
+
+      The following example projects the ``_id`` and ``title`` fields into new
+      fields of the same name and computes the new field ``leadActor``. The
+      example then returns documents that include these fields:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /includes/driver-examples/node/projection/projectionExamples.js
+            :language: javascript
+            :dedent: 2
+            :start-after: //start projectComputed
+            :end-before: //end projectComputed
+
+         .. output::
+            :language: javascript
+            :visible: true
+
+            {
+              _id: new ObjectId('573a1390f29313caabcd42e8'),
+              title: 'The Great Train Robbery',
+              leadActor: 'A.C. Abadie'
+            }
+
+      Project New Array Fields
+
+      To project new array fields in the result documents, assign an expression
+      that computes the new array field to the field that stores the array.
+
+      The following example returns documents that include a new array
+      field, ``crew``, which combines values from the ``directors`` and
+      ``writers`` fields:
+
+      .. literalinclude:: /includes/driver-examples/node/projection/projectionExamples.js
+         :language: javascript
+         :dedent: 2
+         :start-after: //start projectArrayFields
+         :end-before: //end projectArrayFields
+
+      Example output:
+
+      .. code-block:: javascript
+         :copyable: false
+
+         {
+           _id: new ObjectId('573a1395f29313caabce2297'),
+           title: 'The Chalk Garden',
+           leadActor: 'Deborah Kerr',
+           crew: ['Ronald Neame', 'John Michael Hayes (screenplay)', 'Enid Bagnold (from the play by)']
+         }
+
+      If the array specification includes fields that are not in a document, the
+      pipeline substitutes ``null`` as the value for that field. For example,
+      the following example projects the fields ``directors``, ``writers``,
+      and a non-existent field, ``makeupArtists``, as elements in a new field
+      named ``crew``:
+
+      .. literalinclude:: /includes/driver-examples/node/projection/projectionExamples.js
+         :language: javascript
+         :dedent: 2
+         :start-after: //start projectNull
+         :end-before: //end projectNull
+
+      Example output:
+
+      .. code-block:: javascript
+         :copyable: false
+
+         {
+           _id: new ObjectId('573a1399f29313caabced0d9'),
+           crew: [['Bill Kroyer'], ['Jim Cox (screenplay)', 'Diana Young (original stories)'], null]
+         }
+
+## Learn More
+
+For more information about common aggregation tasks, see
+`aggregation-complete-examples`.
+
+To learn more about the expressions and variables on this page, see:
+
+- `$eq`
+- `$cond`
+- `$arrayElemAt`
+- `$concatArrays`
+- :variable:`REMOVE`

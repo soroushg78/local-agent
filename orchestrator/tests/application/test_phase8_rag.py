@@ -35,6 +35,10 @@ async def test_doc_ingestion_service_end_to_end() -> None:
             ("javascript/react", "hooks.md"),
             ("javascript/inertia", "visits.md"),
             ("python", "fastapi.md"),
+            ("databases/mongodb", "agg.md"),
+            ("databases/postgresql", "jsonb.md"),
+            ("databases/mysql", "innodb.md"),
+            ("databases/sqlite", "fts5.md"),
         ]:
             d = root / sub
             d.mkdir(parents=True, exist_ok=True)
@@ -46,7 +50,7 @@ async def test_doc_ingestion_service_end_to_end() -> None:
         service = DocIngestionService(chunker, infinity, qdrant)
 
         total = await service.ingest_directory(root)
-        assert total >= 7
+        assert total >= 11
         stacks_seen = {chunk.stack for chunk, _ in qdrant._mem_store.values()}
         assert {
             TechStack.GOLANG,
@@ -56,6 +60,10 @@ async def test_doc_ingestion_service_end_to_end() -> None:
             TechStack.REACT,
             TechStack.INERTIA,
             TechStack.PYTHON,
+            TechStack.MONGODB,
+            TechStack.POSTGRESQL,
+            TechStack.MYSQL,
+            TechStack.SQLITE,
         }.issubset(stacks_seen)
 
         # Check non-existent directory

@@ -124,4 +124,6 @@ class TestIntentAndStack:
         assert TechStack.from_extension(".ts") == TechStack.TYPESCRIPT
         assert TechStack.from_extension(".js") == TechStack.JAVASCRIPT
         assert TechStack.from_extension(".py") == TechStack.PYTHON
+        assert TechStack.from_extension(".sql") == TechStack.POSTGRESQL
+        assert TechStack.from_extension(".sqlite3") == TechStack.SQLITE
         assert TechStack.from_extension(".rs") == TechStack.UNKNOWN

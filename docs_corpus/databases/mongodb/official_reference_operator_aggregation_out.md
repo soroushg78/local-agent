@@ -1,0 +1,393 @@
+.. _agg-out:
+
+# $out (aggregation stage)
+
+## Definition
+
+.. pipeline:: $out
+
+   Takes the documents returned by the aggregation pipeline and writes
+   them to a specified collection. You can specify the output database.
+
+   The ``$out`` stage must be *the last stage* in the
+   pipeline. The ``$out`` operator lets the aggregation
+   framework return result sets of any size.
+
+   .. warning::
+
+      If the collection specified by the ``$out`` operation already
+      exists, then the ``$out`` stage atomically replaces the existing
+      collection with the new results collection upon completion of the
+      aggregation. See `replace-existing-collection` for details.
+
+## Syntax
+
+The ``$out`` stage has the following syntax:
+
+- ``$out`` can take a string to specify only the output
+  collection (i.e. output to a collection in the same database):
+
+  .. code-block:: javascript
+
+     { $out: "<output-collection>" } // Output collection is in the same database
+
+- ``$out`` can take a document to specify the output database as well as the 
+  output collection:
+
+  .. code-block:: javascript
+
+     { $out: { db: "<output-db>", coll: "<output-collection>" } }
+
+- Starting in MongoDB 7.0.3 and 7.1, ``$out`` can take a document to
+  output to a `time series collection`:
+
+  .. code-block:: javascript
+
+    { $out: 
+      { db: "<output-db>", coll: "<output-collection>",
+        timeseries: {
+          timeField: "<field-name>", 
+          metaField: "<field-name>", 
+          granularity:  "seconds" || "minutes" || "hours" ,
+        } 
+      } 
+    }
+
+  .. important:: Changing Time Series Granularity
+
+      After creating a time series collection, you can modify its
+      granularity using the `collMod` method. However,
+      you can only increase the timespan covered by each bucket. You
+      cannot decrease it.
+
+  .. list-table::
+    :header-rows: 1
+    :widths: 15 85
+
+    * - Field
+      - Description
+
+    * - ``db``
+      - ..  _out-db:
+
+        The output database name.
+      
+        - For a `replica set` or a standalone, if the
+          output database does not exist, ``$out`` also creates
+          the database.
+
+    * - ``coll``
+      - ..  _out-collection:
+
+        The output collection name.
+
+    * - ``timeseries``
+      - .. _out-timeseries:
+
+        A document that specifies the configuration to use when writing
+        to a time series collection. The ``timeField`` is required. All
+        other fields are optional.
+
+    * - ``timeField``
+      - .. _out-timefield:
+
+        Required when writing to a time series collection. The name of the field
+        which contains the date in each time series document. Documents in a
+        time series collection must have a valid BSON date as the value for the
+        ``timeField``.
+
+          
+    * - ``metaField``
+      - .. _out-metafield:
+
+        .. include:: /includes/time-series/fact-meta-field-description.rst
+    
+    * - ``granularity``
+      - .. _out-granularity:
+
+        .. include:: /includes/time-series/fact-granularity-field-description.rst
+
+    * - ``bucketMaxSpanSeconds``
+      - .. _out-bucketmaxspanseconds:
+
+        .. include:: /includes/time-series/fact-bucketmaxspanseconds-field-description.rst
+
+    * - ``bucketRoundingSeconds``
+      - .. _out-bucketroundingseconds:
+
+        .. include:: /includes/time-series/fact-bucketroundingseconds-field-description.rst
+
+> **Note:** 
+
+   - You cannot specify a sharded collection as the output
+     collection. The input collection for a pipeline can be sharded.
+     To output to a sharded collection, see `$merge`.
+   - The ``$out`` operator cannot write results to a
+     `capped collection`.
+   - If you modify a collection with a :atlas:`{+fts+}
+     </atlas-search>` index, you must first delete and then re-create
+     the search index. Consider using `$merge` instead.
+
+.. _out-merge-comparison:
+   
+
+### Comparison with ``$merge``
+
+MongoDB provides two stages, `$merge` and ``$out``, for
+writing the results of the aggregation pipeline to a collection. The
+following summarizes the capabilities of the two stages:
+
+## Behaviors
+
+### $out Read Operations Run on Secondary Replica Set Members
+
+Starting in MongoDB 5.0, ``$out`` can run on 
+replica set secondary nodes if all the nodes in
+cluster have `featureCompatibilityVersion` set 
+to ``5.0`` or higher and the `/core/read-preference` is set to 
+secondary.
+
+Read operations of the ``$out`` statement occur on the 
+secondary nodes, while the write operations occur only on the 
+primary nodes.
+
+Not all driver versions support targeting of ``$out`` 
+operations to replica set secondary nodes. Check your 
+:driver:`driver </>` documentation to see when your driver added
+support for ``$out`` running on a secondary.
+
+### Create New Collection
+
+The ``$out`` operation creates a new collection if one does not
+already exist.
+
+The collection is not visible until the aggregation completes. If the
+aggregation fails, MongoDB does not create the collection.
+
+.. _replace-existing-collection:
+
+### Replace Existing Collection
+
+If the output collection already exists, the ``$out`` stage
+atomically replaces it upon completion of the aggregation.
+Specifically, the ``$out`` operation:
+
+#. Creates a temp collection.
+#. Copies the index definitions from the existing collection to the temp
+   collection.
+#. Inserts the documents into the temp collection.
+#. Calls the `renameCollection` command with ``dropTarget: true``
+   to rename the temp collection to the destination collection.
+
+If specified collection exists and the ``$out`` operation specifies
+``timeseries`` options, then the following restrictions apply:
+
+#. The existing collection must be a time series collection.
+#. The existing collection must not be a view.
+#. The ``timeseries`` options included in the ``$out`` stage must
+   exactly match those on the existing collection.
+
+The ``$out`` operation copies the index definitions from the existing
+collection and recreates the indexes for the replacement collection. The
+resulting indexes match the index rules on the original collection and
+the data that the aggregation pipeline writes. If the aggregation fails,
+the ``$out`` operation makes no changes to the pre-existing collection.
+
+### Schema Validation Errors
+
+If your ``coll`` collection uses :ref:`schema validation
+<schema-validation-overview>` and has ``validationAction`` set to 
+``error``, inserting an invalid document with ``$out`` throws an 
+error. The ``$out`` operation makes no changes to the pre-existing 
+collection and documents returned by the aggregation pipeline are not
+added to the ``coll`` collection.
+
+### Index Constraints
+
+The pipeline will fail to complete if the documents produced by the
+pipeline would violate any unique indexes, including the index on the
+``_id`` field of the original output collection.
+
+If the ``$out`` operation modifies a collection with a
+:atlas:`{+fts+} </atlas-search>` index, you must delete and
+re-create the search index. Consider using `$merge` instead.
+
+### ``majority`` Read Concern
+
+You can specify `read concern` level 
+:readconcern:`"majority"` for an aggregation that includes an `$out` 
+stage.
+ 
+
+### Interaction with ``mongodump``
+
+A `~bin.mongodump` started with :option:`--oplog
+<mongodump.--oplog>` fails if a client issues an aggregation pipeline
+that includes ``$out`` during the dump process. See
+:option:`mongodump --oplog <mongodump.--oplog>` for more information.
+
+### Restrictions
+
+## Examples
+
+.. tabs-drivers::
+
+   .. tab::
+      :tabid: shell
+
+      .. include:: /includes/sample-data-usage.rst
+
+      Output to Same Database
+
+      The following aggregation operation filters movies with a
+      runtime greater than 1000 minutes, groups them by release
+      year, and collects their title into an array. The pipeline
+      writes the results to the ``movies_by_year`` collection in
+      the ``sample_mflix`` database.
+
+      .. literalinclude:: /code-examples/tested/command-line/mongosh/aggregation/stages/out/out-same-db.snippet.out-same-db.js
+         :language: javascript
+         :category: usage example
+
+      First Stage (``$match``):
+         The `$match` stage filters for movies with a
+         ``runtime`` greater than ``1000``.
+
+      Second Stage (``$group``):
+         The `$group` stage groups by the ``year`` field
+         and uses :group:`$push` to add the titles to a ``movies``
+         array field.
+
+      Third Stage (``$out``):
+         The ``$out`` stage outputs the documents to the
+         ``movies_by_year`` collection in the ``sample_mflix``
+         database.
+
+      To view the documents in the output collection, run the
+      following operation:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/stages/out/out-same-db-find.snippet.out-same-db-find.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/stages/out/out-same-db-find-output.sh
+            :language: javascript
+
+      Output to a Different Database
+
+      .. note::
+
+         For a `replica set` or a standalone, if the
+         output database does not exist, ``$out`` also creates
+         the database.
+
+      ``$out`` can output to a collection in a database different from
+      where you run the aggregation.
+
+      The following aggregation operation filters movies with a
+      runtime greater than 1000 minutes, groups them by release
+      year, and collects their title into an array. The pipeline
+      writes the results to the ``movies_by_year`` collection in
+      the ``reporting`` database:
+
+      .. literalinclude:: /code-examples/tested/command-line/mongosh/aggregation/stages/out/out-different-db.snippet.out-different-db.js
+         :language: javascript
+         :category: usage example
+
+      First Stage (``$match``):
+         The `$match` stage filters for movies with a
+         ``runtime`` greater than ``1000``.
+
+      Second Stage (``$group``):
+         The `$group` stage groups by the ``year`` field
+         and uses :group:`$push` to add the titles to a ``movies``
+         array field.
+
+      Third Stage (``$out``):
+         The ``$out`` stage outputs the documents to the
+         ``movies_by_year`` collection in the ``reporting`` database.
+
+      To view the documents in the output collection, run the
+      following operation:
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/stages/out/out-different-db-find.snippet.out-different-db-find.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/stages/out/out-different-db-find-output.sh
+            :language: javascript
+
+   .. tab::
+      :tabid: csharp
+
+      .. sharedinclude:: dbx/csharp/aggregation/rst-files/sample-data-mflix-intro.rst
+
+      The following ``Movie`` class models the documents in the
+      ``sample_mflix.movies`` collection:
+
+      .. literalinclude:: /code-examples/tested/csharp/driver/Aggregation/Builders/Movie.snippet.movie-class.cs
+         :language: csharp
+         :category: usage example
+
+      .. sharedinclude:: dbx/csharp/aggregation/rst-files/method-intro.rst
+
+         .. replacement:: stage-name
+
+            ``$out``
+
+         .. replacement:: method-name-and-link
+
+            `Out() <{+csharp-api-docs+}/MongoDB.Driver/MongoDB.Driver.PipelineStageDefinitionBuilder.Out.html>`__
+
+         .. replacement:: stage-specific-info
+
+         .. replacement:: method-description
+
+            finds movies where the value of the ``metacritic`` field is
+            ``100``, sorts
+            them by title, and writes the results to the ``top_movies``
+            collection:
+
+         .. replacement:: more-method-description
+
+      .. io-code-block::
+         :copyable: true
+
+         .. input:: /code-examples/tested/csharp/driver/Aggregation/Builders/Out.snippet.out.cs
+            :language: csharp
+            :category: usage example
+
+         .. output:: /code-examples/tested/csharp/driver/Aggregation/Builders/OutputFiles/OutOutput.txt
+            :language: json
+            :visible: false
+
+   .. tab::
+      :tabid: nodejs
+
+      .. include:: /includes/driver-examples/node/aggregation/sample-mflix.rst
+      
+      .. include:: /includes/driver-examples/node/aggregation/stage-intro.rst
+
+         .. replacement:: stage-name
+
+            ``$out`` 
+      
+         .. replacement:: stage-specific-info
+         
+         .. replacement:: method-description
+
+            writes the results of the pipeline into the ``movies`` collection
+
+         .. replacement:: more-method-description
+
+      .. literalinclude:: /includes/driver-examples/node/aggregation/examples.js
+         :start-after: //start out
+         :end-before: //end out
+         :language: javascript
+         :dedent: 2

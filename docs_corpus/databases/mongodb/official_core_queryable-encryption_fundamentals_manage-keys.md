@@ -1,0 +1,289 @@
+.. _qe-fundamentals-manage-keys:
+
+# Rotate and Rewrap Encryption Keys
+
+In this guide, you can learn how to manage your encryption keys with a
+{+kms-long+} ({+kms-abbr+}) in your application.
+
+> **Note:** Rotate and Rewrap
+
+   Rotating DEKs consists of rewrapping them with a new {+cmk-long+}.
+   This guide uses the terms "rotate" and "rewrap" interchangeably.
+
+## Overview
+
+This procedure shows you how to rotate encryption keys for {+qe+}.
+
+After completing this guide, you can rotate your
+{+cmk-long+} ({+cmk-abbr+}) on your {+kms-long+}, and then rewrap
+existing DEKs in your {+key-vault-long+} with your new
+{+cmk-abbr+}.
+
+> **Note:** 
+
+   Before you rotate encryption keys, back up your
+   {+key-vault-long+}. If you lose access to your {+dek-long+}s,
+   you lose all data encrypted with them. To learn how to back up a
+   collection, see `manual-tutorial-backup-and-restore`.
+   
+   As you rotate keys, confirm that they aren't used to encrypt any
+   other keys or data before deleting them. Keep your previous
+   CMK enabled on your KMS until you rewrap every
+   DEK that uses it. Deleting a DEK, or a
+   CMK that still encrypts DEKs, makes every field
+   encrypted with those keys permanently unreadable.
+
+### Related Information
+
+For a detailed explanation of the concepts included in this procedure,
+refer to the topics below.
+
+To learn more about keys and key vaults, see
+`qe-reference-keys-key-vaults`.
+To view a list of supported {+kms-abbr+} providers, see the
+`qe-fundamentals-kms-providers` page.
+
+For tutorials detailing how to set up a {+qe+} enabled
+application with each of the supported {+kms-abbr+} providers, see
+`Overview: Enable Queryable Encryption`.
+
+## Procedure
+
+.. composable-tutorial::
+   :options: language-no-dependencies
+   :defaults: shell
+
+   .. selected-content::
+      :selections: shell
+
+      .. procedure::
+         :style: normal
+
+         .. include:: /includes/fundamentals/manage-keys/rotate-cmk.rst
+
+         .. step:: Rotate your {+dek-long+}s by using ``KeyVault.rewrapManyDataKey()``
+
+            The `KeyVault.rewrapManyDataKey()` method
+            automatically decrypts multiple {+dek-abbr-no-hover+}s and
+            re-encrypts them by using the specified {+cmk-abbr+}. The
+            method then updates the keys in the {+key-vault-long+}.
+
+            The method has the following syntax:
+
+            .. code-block:: javascript
+
+               let keyVault = db.getMongo().getKeyVault()
+
+               keyVault.rewrapManyDataKey(
+                  {
+                     "<Query filter document>"
+                  },
+                  {
+                     provider: "<KMS provider>",
+                     masterKey: {
+                        "<dataKeyOpts Key>" : "<dataKeyOpts Value>"
+                     }
+                  }
+               )
+
+            #. Specify a query filter document to select the keys to
+               rotate, or omit the argument to rotate all keys in the
+               {+key-vault-long+}.
+
+               If you specify a
+               `query filter document`,
+               but no keys match, then no keys rotate.
+
+            #. Specify the {+kms-abbr+} provider.
+
+            #. Specify the ``masterKey`` by using the new
+               {+cmk-abbr+}, or omit the argument to rotate keys by
+               using their existing {+cmk-abbr+}.
+
+   .. selected-content::
+      :selections: csharp
+
+      .. procedure::
+         :style: normal
+
+         .. include:: /includes/fundamentals/manage-keys/rotate-cmk.rst
+
+         .. step:: Rotate your {+dek-long+}s by using ``ClientEncryption.RewrapManyDataKey()``
+
+            The ``ClientEncryption.RewrapManyDataKey()`` method
+            automatically decrypts multiple {+dek-abbr-no-hover+}s and
+            re-encrypts them by using the specified {+cmk-abbr+}. The
+            method then updates the keys in the {+key-vault-long+}.
+
+            The following example rewraps the keys that match the specified
+            filter:
+
+            .. literalinclude:: /code-examples/tested/csharp/driver/Encryption/RewrapManyDataKey/RewrapManyDataKey.snippet.rewrap-data-key.cs
+               :language: csharp
+               :category: usage example
+               :copyable: false
+
+            #. Specify a query filter document to select the keys to
+               rotate. To rotate all keys in the {+key-vault-long+}, pass
+               an empty filter.
+
+               If you specify a
+               `query filter document`,
+               but no keys match, then no keys rotate.
+
+            #. Specify the {+kms-abbr+} provider.
+
+            #. Specify the ``masterKey`` by using the new
+               {+cmk-abbr+}, or omit it to rotate keys by using their
+               existing {+cmk-abbr+}.
+
+   .. selected-content::
+      :selections: python
+
+      .. procedure::
+         :style: normal
+
+         .. include:: /includes/fundamentals/manage-keys/rotate-cmk.rst
+
+         .. step:: Rotate your {+dek-long+}s by using ``ClientEncryption.rewrap_many_data_key()``
+
+            The ``ClientEncryption.rewrap_many_data_key()`` method
+            automatically decrypts multiple {+dek-abbr-no-hover+}s and
+            re-encrypts them by using the specified {+cmk-abbr+}. The
+            method then updates the keys in the {+key-vault-long+}.
+
+            The following example rewraps the keys that match the specified
+            filter:
+
+            .. literalinclude:: /code-examples/tested/python/pymongo/encryption/rewrap_many_data_key.snippet.rewrap-data-key.py
+               :language: python
+               :category: usage example
+               :copyable: false
+
+            #. Specify a query filter document to select the keys to
+               rotate. To rotate all keys in the {+key-vault-long+}, pass
+               an empty filter.
+
+               If you specify a
+               `query filter document`,
+               but no keys match, then no keys rotate.
+
+            #. Specify the {+kms-abbr+} provider.
+
+            #. Specify the ``master_key`` by using the new
+               {+cmk-abbr+}, or omit it to rotate keys by using their
+               existing {+cmk-abbr+}.
+
+   .. selected-content::
+      :selections: nodejs
+
+      .. procedure::
+         :style: normal
+
+         .. include:: /includes/fundamentals/manage-keys/rotate-cmk.rst
+
+         .. step:: Rotate your {+dek-long+}s by using ``ClientEncryption.rewrapManyDataKey()``
+
+            The ``ClientEncryption.rewrapManyDataKey()`` method
+            automatically decrypts multiple {+dek-abbr-no-hover+}s and
+            re-encrypts them by using the specified {+cmk-abbr+}. The
+            method then updates the keys in the {+key-vault-long+}.
+
+            The following example rewraps the keys that match the specified
+            filter:
+
+            .. literalinclude:: /code-examples/tested/javascript/driver/encryption/rewrap-many-data-key.snippet.rewrap-data-key.js
+               :language: javascript
+               :category: usage example
+               :copyable: false
+
+            #. Specify a query filter document to select the keys to
+               rotate. To rotate all keys in the {+key-vault-long+}, pass
+               an empty filter.
+
+               If you specify a
+               `query filter document`,
+               but no keys match, then no keys rotate.
+
+            #. Specify the {+kms-abbr+} provider.
+
+            #. Specify the ``masterKey`` by using the new
+               {+cmk-abbr+}, or omit it to rotate keys by using their
+               existing {+cmk-abbr+}.
+
+   .. selected-content::
+      :selections: java-sync
+
+      .. procedure::
+         :style: normal
+
+         .. include:: /includes/fundamentals/manage-keys/rotate-cmk.rst
+
+         .. step:: Rotate your {+dek-long+}s by using ``ClientEncryption.rewrapManyDataKey()``
+
+            The ``ClientEncryption.rewrapManyDataKey()`` method
+            automatically decrypts multiple {+dek-abbr-no-hover+}s and
+            re-encrypts them by using the specified {+cmk-abbr+}. The
+            method then updates the keys in the {+key-vault-long+}.
+
+            The following example rewraps the keys that match the specified
+            filter:
+
+            .. literalinclude:: /code-examples/tested/java/driver-sync/encryption/RewrapManyDataKey.snippet.rewrap-data-key.java
+               :language: java
+               :category: usage example
+               :copyable: false
+
+            #. Specify a query filter document to select the keys to
+               rotate. To rotate all keys in the {+key-vault-long+}, pass
+               an empty filter.
+
+               If you specify a
+               `query filter document`,
+               but no keys match, then no keys rotate.
+
+            #. Specify the {+kms-abbr+} provider.
+
+            #. Specify the ``masterKey`` by using the new
+               {+cmk-abbr+}, or omit it to rotate keys by using their
+               existing {+cmk-abbr+}.
+
+   .. selected-content::
+      :selections: go
+
+      .. procedure::
+         :style: normal
+
+         .. include:: /includes/fundamentals/manage-keys/rotate-cmk.rst
+
+         .. step:: Rotate your {+dek-long+}s by using ``ClientEncryption.RewrapManyDataKey()``
+
+            The ``ClientEncryption.RewrapManyDataKey()`` method
+            automatically decrypts multiple {+dek-abbr-no-hover+}s and
+            re-encrypts them by using the specified {+cmk-abbr+}. The
+            method then updates the keys in the {+key-vault-long+}.
+
+            The following example rewraps the keys that match the specified
+            filter:
+
+            .. literalinclude:: /code-examples/tested/go/driver/encryption/rewrap_many_data_key.snippet.rewrap-data-key.go
+               :language: go
+               :category: usage example
+               :copyable: false
+
+            #. Specify a query filter document to select the keys to
+               rotate. To rotate all keys in the {+key-vault-long+}, pass
+               an empty filter.
+
+               If you specify a
+               `query filter document`,
+               but no keys match, then no keys rotate.
+
+            #. Specify the {+kms-abbr+} provider.
+
+            #. Pass the new {+cmk-abbr+} to ``SetMasterKey()``, or omit it
+               to rotate keys by using their existing {+cmk-abbr+}.
+
+Your DEKs themselves are left unchanged after rewrapping them
+with the new {+cmk-abbr+}. The key rotation process is seamless,
+and does not interrupt your application.

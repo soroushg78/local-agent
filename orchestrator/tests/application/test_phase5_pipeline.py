@@ -138,6 +138,15 @@ async def test_stage_3_intent_router_classification() -> None:
     res_js = await stage.execute(PipelineContext.create_initial("js-1", "Explain JavaScript fetch streaming in stream.js"))
     assert res_js.intent == IntentType.CHAT_QUERY and TechStack.JAVASCRIPT in res_js.active_stacks
 
+    res_pg = await stage.execute(PipelineContext.create_initial("pg-1", "Optimize PostgreSQL JSONB GIN index query"))
+    assert TechStack.POSTGRESQL in res_pg.active_stacks
+
+    res_mongo = await stage.execute(PipelineContext.create_initial("mg-1", "Write MongoDB aggregation pipeline with $lookup"))
+    assert TechStack.MONGODB in res_mongo.active_stacks
+
+    res_sql = await stage.execute(PipelineContext.create_initial("sql-1", "Optimize slow query in report.sql"))
+    assert {TechStack.POSTGRESQL, TechStack.MYSQL, TechStack.SQLITE}.issubset(set(res_sql.active_stacks))
+
 
 @pytest.mark.asyncio
 async def test_stage_chaining_end_to_end() -> None:

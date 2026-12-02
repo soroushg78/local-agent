@@ -26,6 +26,12 @@ _STACK_FOLDER_MAP: dict[str, TechStack] = {
     "python": TechStack.PYTHON,
     "py": TechStack.PYTHON,
     "fastapi": TechStack.PYTHON,
+    "mongodb": TechStack.MONGODB,
+    "mongo": TechStack.MONGODB,
+    "postgresql": TechStack.POSTGRESQL,
+    "postgres": TechStack.POSTGRESQL,
+    "mysql": TechStack.MYSQL,
+    "sqlite": TechStack.SQLITE,
 }
 
 

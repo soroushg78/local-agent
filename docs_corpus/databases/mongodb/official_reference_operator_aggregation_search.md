@@ -1,0 +1,43 @@
+===========================
+
+# $search (aggregation stage)
+
+``$search`` aggregation pipeline stage performs a full-text search of 
+the field or fields in an Atlas collection. The fields must be covered 
+by a :atlas:`{+fts+} 
+</reference/atlas-search/index-definitions/>` index.
+
+> **Note:** 
+
+   The ``$search`` aggregation pipeline stage is available for collections 
+   hosted on: 
+   
+   - :atlas:`MongoDB Atlas </>`.
+   - `MongoDB Enterprise` deployments running 
+     version 8.2 or later with the `{+k8s-op-short+}`. 
+   - `MongoDB Community` deployments 
+     running version 8.2 or later.
+    
+   To learn more, see :atlas:`{+fts+} </atlas-search/>`.
+
+For example, you can use ``$search`` to perform the following types of
+operations:
+
+- Searches to match text fields with various patterns.
+- Fuzzy matches to find terms with spelling variations.
+- Compound queries to combine multiple search conditions.
+- Relevance scoring to rank results.
+- Return snippets of matching text.
+- Vector searches to find documents using vector similarities.
+
+For more details, see:
+
+- :atlas:`Index Definitions
+  </reference/atlas-search/index-definitions/>` to learn more about 
+  creating and managing {+fts+} indexes.
+- :atlas:`{+fts+} Aggregation Pipeline Stages
+  </reference/atlas-search/query-syntax/>` to learn more about the 
+  ``$search`` pipeline stage syntax and usage.
+- :atlas:`$search Operators </reference/atlas-search/operators/>` to 
+  learn more about the ``$search`` aggregation pipeline stage 
+  operators.

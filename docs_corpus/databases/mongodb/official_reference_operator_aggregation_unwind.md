@@ -1,0 +1,328 @@
+===========================
+
+# $unwind (aggregation stage)
+
+## Definition
+
+.. pipeline:: $unwind
+
+   Deconstructs an array field from the input documents to output a
+   document for *each* element. Each output document is the input
+   document with the value of the array field replaced by the element.
+
+## Compatibility
+
+.. |operator-method| replace:: ``$unwind``
+
+You can use |operator-method| for deployments hosted in the following
+environments:
+
+- `{+atlas+} 
+  <https://www.mongodb.com/docs/atlas>`__: The fully
+  managed service for MongoDB deployments in the cloud
+
+- `MongoDB Enterprise`: The
+  subscription-based, self-managed version of MongoDB
+- `MongoDB Community`: The
+  source-available, free-to-use, and self-managed version of MongoDB
+
+## Syntax
+
+Pass a field path operand or a document operand to unwind an
+array field.
+
+### Field Path Operand
+
+You can pass the array field path to ``$unwind``. With this syntax,
+``$unwind`` does not output a document if the field
+value is null, missing, or an empty array.
+
+```javascript
+{ $unwind: <field path> }
+```
+
+When you specify the field path, prefix the
+field name with a dollar sign ``$`` and enclose in quotes.
+
+### Document Operand with Options
+
+You can pass a document to ``$unwind`` to specify options.
+
+```javascript
+{
+  $unwind:
+    {
+      path: <field path>,
+      includeArrayIndex: <string>,
+      preserveNullAndEmptyArrays: <boolean>
+    }
+}
+```
+
+## Behaviors
+
+### Non-Array Field Path
+
+When the value at ``path`` does not resolve to an array, ``$unwind`` 
+behaves as follows:
+
+- If the value is not missing, not ``null``, and not an empty array, 
+  ``$unwind`` outputs a single document using the value as-is.
+
+- If ``includeArrayIndex`` is specified, the index is ``0`` for 
+  array inputs and ``null`` for non-array inputs. Documents later in the list have an index 
+  greater than ``0``.
+
+- If the value is missing, ``null``, or an empty array, ``$unwind`` 
+  follows the `preserveNullAndEmptyArrays` 
+  option. When ``includeArrayIndex`` is specified and the document is
+  preserved, the index is ``null``.
+
+### Missing Field
+
+If you specify a path for a field that does not exist in an input
+document or the field is an empty array, ``$unwind``, by
+default, ignores the input document and will not output documents for
+that input document.
+
+To output documents where the array field is missing, null, or an
+empty array, use the
+`preserveNullAndEmptyArrays`
+option.
+
+## Examples
+
+.. tabs-drivers::
+
+   .. tab::
+      :tabid: shell
+
+      .. include:: /includes/sample-data-usage.rst
+
+      Unwind Array
+
+      The following aggregation uses the ``$unwind`` stage to
+      output a document for each element in the ``genres`` array of the
+      ``Inception`` movie document:
+
+      .. io-code-block:: 
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/stages/unwind/unwind-array.snippet.unwind-array.js
+            :language: javascript
+            :category: usage example
+      
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/stages/unwind/unwind-array-output.sh
+            :language: javascript
+
+      Each output document is identical to the input document except for
+      the value of the ``genres`` field, which now holds a single element
+      from the original ``genres`` array.
+
+      Missing or Non-array Values
+
+      The following aggregation uses the ``$unwind`` stage with
+      four movie documents. Two of the documents (``"La porta del cielo"``
+      and ``"Neecha Nagar"``) do not have a ``genres`` field:
+
+      .. io-code-block:: 
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/stages/unwind/missing-values.snippet.missing-values.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/stages/unwind/missing-values-output.sh
+            :language: javascript
+
+      - In the ``"Brave"`` and ``"Inception"`` documents, ``genres``
+        is a populated array. ``$unwind`` returns a document for each
+        element.
+      - The ``"La porta del cielo"`` and ``"Neecha Nagar"`` documents
+        do not have a ``genres`` field, so ``$unwind`` does not
+        return any documents for them.
+
+      .. note::
+
+         The ``{ path: <FIELD> }`` syntax is optional. The following
+         ``$unwind`` operations are equivalent.
+
+         .. code-block:: javascript
+            :category: syntax example
+
+            db.<COLLECTION>.aggregate(
+              [ { $unwind: "<FIELD>" } ]
+            )
+            
+         .. code-block:: javascript
+            :category: syntax example
+
+            db.<COLLECTION>.aggregate(
+              [ { $unwind: { path: "<FIELD>" } } ]
+            )
+
+      preserveNullAndEmptyArrays and includeArrayIndex
+
+      The `ex-preservedNull` and `ex-includeArrayIndex` examples
+      use documents from the ``sample_mflix.movies`` collection.
+
+      .. _ex-preservedNull:
+
+      preserveNullAndEmptyArrays
+
+      The following ``$unwind`` operation uses the
+      `preserveNullAndEmptyArrays`
+      option to include documents whose ``genres`` field is missing.
+
+      .. io-code-block:: 
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/stages/unwind/preserve-null.snippet.preserve-null.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/stages/unwind/preserve-null-output.sh
+            :language: javascript
+
+      .. _ex-includeArrayIndex:
+
+      includeArrayIndex
+
+      The following ``$unwind`` operation uses the
+      `includeArrayIndex` option to include
+      the array index in the output.
+
+      .. io-code-block:: 
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/stages/unwind/include-array-index.snippet.include-array-index.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/stages/unwind/include-array-index-output.sh
+            :language: javascript
+
+      Group by Unwound Values
+
+      The following pipeline unwinds the ``genres`` array and groups the
+      resulting documents by genre to count the number of movies in each
+      genre:
+
+      .. io-code-block::
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/stages/unwind/group-by-unwound.snippet.group-by-unwound.js
+            :language: javascript
+            :category: usage example
+         
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/stages/unwind/group-by-unwound-output.sh
+            :language: javascript
+   
+
+      Unwind Multiple Array Fields
+
+      You can apply ``$unwind`` multiple times in a single
+      pipeline to expand documents that contain several array fields.
+      The following operation unwinds the ``genres`` array and then
+      the ``cast`` array to produce a flat document for every
+      genre-actor combination, then groups by genre to count the total
+      cast appearances in each genre:
+
+      .. io-code-block:: 
+         .. input:: /code-examples/tested/command-line/mongosh/aggregation/stages/unwind/unwind-multiple-arrays.snippet.unwind-multiple-arrays.js
+            :language: javascript
+            :category: usage example
+
+         .. output:: /code-examples/tested/command-line/mongosh/aggregation/stages/unwind/unwind-multiple-arrays-output.sh
+            :language: javascript
+
+   .. tab::
+      :tabid: csharp
+
+      .. include:: /includes/driver-examples/csharp/aggregation/sample-data-movie.rst
+
+      .. include:: /includes/driver-examples/csharp/aggregation/method-intro.rst
+
+         .. replacement:: stage-name
+
+            ``$unwind`` 
+
+         .. replacement:: method-name-and-link 
+
+            `Unwind() <{+csharp-api-docs+}/MongoDB.Driver/MongoDB.Driver.PipelineStageDefinitionBuilder.Unwind.html>`__
+
+         .. replacement:: stage-specific-info
+         
+         .. replacement:: method-description
+
+            iterates over the ``Genres`` field in each input ``Movie`` document. For each
+            value in the ``Genres`` field, the stage creates a new ``Movie`` document and
+            populates its ``Genres`` field with the ``Genres`` value from the input document.
+
+         .. replacement:: more-method-description
+
+      .. literalinclude:: /includes/driver-examples/csharp/aggregation/BuildersExamples.cs
+         :start-after: // start unwind
+         :end-before: // end unwind
+         :language: csharp
+         :dedent: 8
+
+      You can use an `AggregateUnwindOptions <{+csharp-api-docs+}/MongoDB.Driver/MongoDB.Driver.AggregateUnwindOptions-1.html>`__
+      object to customize the behavior of the ``Unwind()`` method.
+
+      The following example performs the same operation as the previous
+      example, but also includes the following options:
+
+      - ``PreserveNullAndEmptyArrays`` ensures that documents that contain an empty
+        array in the ``Genres`` field are included in the output.
+      - The ``IncludeArrayIndex`` option adds a new field named ``Index`` to each output
+        document. The value of this field is the array index of the ``Genres`` field's value
+        in the input document's ``Genres`` array.
+
+      .. literalinclude:: /includes/driver-examples/csharp/aggregation/BuildersExamples.cs
+         :start-after: // start unwindPreserve
+         :end-before: // end unwindPreserve
+         :language: csharp
+         :dedent: 8
+
+   .. tab::
+      :tabid: nodejs
+
+      .. include:: /includes/driver-examples/node/aggregation/sample-mflix.rst
+
+      .. include:: /includes/driver-examples/node/aggregation/stage-intro.rst
+
+         .. replacement:: stage-name
+
+            ``$unwind`` 
+
+         .. replacement:: stage-specific-info
+         
+         .. replacement:: method-description
+
+            iterates over the ``genres`` field in each input ``movie`` document. For each
+            value in the ``genres`` field, the stage creates a new ``movie`` document and
+            populates its ``genres`` field with the ``genres`` value from the input document
+
+         .. replacement:: more-method-description
+
+      .. literalinclude:: /includes/driver-examples/node/aggregation/examples.js
+         :start-after: //start unwind
+         :end-before: //end unwind
+         :language: javascript
+         :dedent: 2
+
+      You can customize the behavior of the ``$unwind`` method.
+      The following example performs the same operation as the previous
+      example, but also includes the following options:
+      
+      - ``preserveNullAndEmptyArrays`` ensures that documents that
+        contain an empty array in the ``genres`` field are included in the
+        output.
+      - ``includeArrayIndex`` adds a new field named ``index`` to each output
+        document. The field contains the array index of the ``genres`` value
+        in the input document's ``genres`` field.
+
+      .. literalinclude:: /includes/driver-examples/node/aggregation/examples.js
+         :start-after: //start unwindPreserve
+         :end-before: //end unwindPreserve
+         :language: javascript
+         :dedent: 2
+
+## Learn More
+
+For related stages and expressions, see `$group`,
+:group:`$sum`, `$sort`, and `$multiply`.
+
+For a full example, see the
+`agg-example-unpack-arrays` tutorial.

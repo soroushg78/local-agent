@@ -1,0 +1,206 @@
+.. _schema-specify-validation-level:
+
+# Specify Validation Level for Existing Documents
+
+For documents that already exist in your collection before you add
+validation, you can specify how MongoDB applies validation rules to
+these documents.
+
+## Context
+
+Your schema's ``validationLevel`` determines the documents for which
+MongoDB applies validation rules:
+
+## Prerequisite
+
+The examples on this page use a ``movies`` collection. To create the
+collection and insert the documents that the examples use, run the
+following command:
+
+code-examples/tested/command-line/mongosh/core/schema-validation/specify-validation-level/seed-movies.snippet.seed-movies.js
+   :language: javascript
+   :category: usage example
+
+## Specify moderate Validation
+
+The following example adds a ``moderate`` validator to the ``movies``
+collection and inserts a document that satisfies the validation rules.
+
+.. procedure::
+
+   .. step:: Specify validation rules with ``moderate`` validation level.
+
+      Add a validator to the ``movies`` collection with ``moderate``
+      ``validationLevel``:
+
+      .. literalinclude:: /code-examples/tested/command-line/mongosh/core/schema-validation/specify-validation-level/add-moderate-validator.snippet.add-moderate-validator.js
+         :language: javascript
+         :category: usage example
+
+      Because the ``validationLevel`` is ``moderate``, MongoDB applies
+      the validation rules to all document inserts and to updates of
+      existing documents that already meet the rules.
+
+   .. step:: Insert a valid document.
+
+      The following insert command adds a document that includes a
+      ``title`` field with a string value, which satisfies the
+      validation rule:
+
+      .. literalinclude:: /code-examples/tested/command-line/mongosh/core/schema-validation/specify-validation-level/insert-moderate.snippet.insert-moderate.js
+         :language: javascript
+         :category: usage example
+
+   .. step:: Observe results.
+
+      The insert succeeds because the document satisfies the validation
+      rules. MongoDB returns output similar to the following:
+
+      .. literalinclude:: /code-examples/tested/command-line/mongosh/core/schema-validation/specify-validation-level/insert-moderate-output.sh
+         :language: javascript
+         :copyable: false
+
+.. _schema-specify-validation-level-strict:
+
+## Specify strict Validation
+
+The following example adds a ``strict`` validator to the ``movies``
+collection and inserts a document that satisfies the validation rules.
+
+.. procedure::
+
+   .. step:: Specify validation rules with ``strict`` validation level.
+
+      Add a validator to the ``movies`` collection with ``strict``
+      ``validationLevel``:
+
+      .. literalinclude:: /code-examples/tested/command-line/mongosh/core/schema-validation/specify-validation-level/add-strict-validator.snippet.add-strict-validator.js
+         :language: javascript
+         :category: usage example
+
+      Because the ``validationLevel`` is ``strict``, MongoDB applies the
+      validation rules to all document inserts and updates.
+
+   .. step:: Insert a valid document.
+
+      The following insert command adds a document that includes a
+      ``title`` field with a string value, which satisfies the
+      validation rule:
+
+      .. literalinclude:: /code-examples/tested/command-line/mongosh/core/schema-validation/specify-validation-level/insert-strict.snippet.insert-strict.js
+         :language: javascript
+         :category: usage example
+
+   .. step:: Observe results.
+
+      The insert succeeds because the document satisfies the validation
+      rules. MongoDB returns output similar to the following:
+
+      .. literalinclude:: /code-examples/tested/command-line/mongosh/core/schema-validation/specify-validation-level/insert-strict-output.sh
+         :language: javascript
+         :copyable: false
+
+   .. note::
+
+      When you upgrade to ``strict`` validation, MongoDB does not
+      retroactively check that existing documents in the collection pass
+      the validator. After the upgrade, the collection may contain
+      invalid documents that existed before the upgrade. However,
+      update operations on invalid documents fail because of the
+      validator. To update an invalid document, first resolve the issue
+      that fails the validator.
+
+.. _upgrade-to-constraint-validation:
+
+## Specify constraint Validation
+
+The following example upgrades the ``movies`` collection to the
+``constraint`` validation level. When you upgrade to the ``constraint``
+level, MongoDB checks that every document already in the collection
+satisfies the validator.
+
+> **Note:** 
+
+   The following procedure applies to a collection that already exists.
+   If you set the ``validationLevel`` to ``constraint`` when you create
+   the collection, you don't need to set the level to ``strict`` first
+   or prepare the collection.
+
+.. procedure::
+
+   .. step:: (Conditional) Set your ``validationLevel`` to ``strict``.
+
+      If your collection's ``validationLevel`` is not already ``strict``,
+      follow the procedure to :ref:`specify strict validation
+      <schema-specify-validation-level-strict>`.
+
+   .. step:: Prepare the collection for the ``constraint`` level.
+
+      Run `collMod` with ``prepareConstraintValidationLevel``
+      set to ``true``:
+
+      .. literalinclude:: /code-examples/tested/command-line/mongosh/core/schema-validation/specify-validation-level/prepare-constraint-level.snippet.prepare-constraint-level.js
+         :language: javascript
+         :category: usage example
+
+      This command prepares the collection for the upgrade by blocking
+      ``bypassDocumentValidation`` and preventing changes to the
+      validator. To learn how MongoDB restricts bypassing, see
+      `schema-bypass-document-validation`.
+
+   .. step:: Set the validation level to ``constraint``.
+
+      Run `collMod` to set the ``validationLevel`` to
+      ``constraint``. The ``validationAction`` must be ``error`` or
+      ``errorAndLog``:
+
+      .. literalinclude:: /code-examples/tested/command-line/mongosh/core/schema-validation/specify-validation-level/set-constraint-level.snippet.set-constraint-level.js
+         :language: javascript
+         :category: usage example
+
+      You can't change the ``validator`` in the same ``collMod``
+      operation that upgrades the ``validationLevel`` to ``constraint``.
+      Set the validation rules before you run this command. To change
+      the rules later, downgrade the level to ``strict``, modify the
+      rules, and then upgrade back to ``constraint``.
+
+      Because the ``validationLevel`` is ``constraint``, MongoDB applies
+      the validation rules to all document inserts and updates,
+      regardless of whether an existing document met the rules before
+      the upgrade.
+
+      When you set the level to ``constraint``, MongoDB scans all
+      existing documents in the collection and fails the ``collMod``
+      operation if any document violates the validator. This scan can be
+      computationally expensive for large collections. If the operation
+      fails, update the violating documents to pass the validator before
+      you continue.
+
+   .. step:: Insert a valid document.
+
+      The following insert command adds a document that includes a
+      ``title`` field with a string value, which satisfies the
+      validation rule:
+
+      .. literalinclude:: /code-examples/tested/command-line/mongosh/core/schema-validation/specify-validation-level/insert-constraint.snippet.insert-constraint.js
+         :language: javascript
+         :category: usage example
+
+   .. step:: Observe results.
+
+      The insert succeeds because the document satisfies the validation
+      rules. MongoDB returns output similar to the following:
+
+      .. literalinclude:: /code-examples/tested/command-line/mongosh/core/schema-validation/specify-validation-level/insert-constraint-output.sh
+         :language: javascript
+         :copyable: false
+
+> **Note:** 
+
+   The error output is intended for human consumption. It may change in
+   the future and should not be relied upon in scripts.
+
+## Learn More
+
+- `schema-validation-handle-invalid-docs`
+- `schema-update-validation`
