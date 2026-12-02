@@ -10,7 +10,7 @@ from src.ports.inbound.pipeline_stage_port import ContextT, IPipelineStage
 
 _PATH_TAG_RE = re.compile(r"<path>\s*(.*?)\s*</path>", re.DOTALL | re.IGNORECASE)
 _FILE_PATH_RE = re.compile(
-    r"\b([a-zA-Z0-9_\-./\\]+\.(?:blade\.php|go|php|tsx|jsx|ts|js|py|json|yaml|yml|html|css|sql))(?::\d+)*\b",
+    r"\b([a-zA-Z0-9_\-./\\]+\.(?:blade\.php|go|php|tsx|jsx|ts|mjs|cjs|js|py|pyi|json|yaml|yml|html|css|sql))(?::\d+)*\b",
     re.IGNORECASE,
 )
 _TOOL_RESULT_PREFIXES = (
@@ -21,37 +21,13 @@ _TOOL_RESULT_PREFIXES = (
     "<tool_result",
 )
 _COMPLEX_DAG_KEYWORDS = (
-    "multi-step",
-    "dag",
-    "pipeline",
-    "workflow",
-    "architecture",
-    "full system",
-    "entire system",
-    "from scratch",
-    "scaffold",
-    "entire project",
-    "full project",
-    "end-to-end",
-    "plan and implement",
-    "milestone",
+    "multi-step", "dag", "pipeline", "workflow", "architecture",
+    "full system", "entire system", "from scratch", "scaffold",
+    "entire project", "full project", "end-to-end", "plan and implement", "milestone",
 )
 _EDIT_KEYWORDS = (
-    "fix",
-    "edit",
-    "modify",
-    "update",
-    "patch",
-    "refactor",
-    "replace",
-    "add",
-    "change",
-    "remove",
-    "implement",
-    "bug",
-    "error",
-    "nil pointer",
-    "exception",
+    "fix", "edit", "modify", "update", "patch", "refactor", "replace",
+    "add", "change", "remove", "implement", "bug", "error", "nil pointer", "exception",
 )
 _QUERY_PREFIXES = ("what", "explain", "how", "why", "describe", "who", "where", "can you", "could you", "tell me")
 
@@ -67,56 +43,53 @@ class SemanticIntentRouterStage(IPipelineStage):
         candidates: list[str] = []
         for match in _PATH_TAG_RE.finditer(prompt):
             candidates.append(match.group(1).strip())
-
         for match in _FILE_PATH_RE.finditer(prompt):
             path = match.group(1).strip()
             if not path.startswith(("http://", "https://")):
-                clean_path = re.sub(r":\d+(?::\d+)?$", "", path)
-                candidates.append(clean_path)
-
+                candidates.append(re.sub(r":\d+(?::\d+)?$", "", path))
         for msg in context.messages:
             for match in _PATH_TAG_RE.finditer(msg.content):
                 candidates.append(match.group(1).strip())
             for tc in msg.tool_calls:
                 if tc.target_path:
                     candidates.append(tc.target_path.strip())
+        return list(dict.fromkeys(c for c in candidates if c))
 
-        seen: set[str] = set()
-        deduped: list[str] = []
-        for c in candidates:
-            if c and c not in seen:
-                seen.add(c)
-                deduped.append(c)
-        return deduped
+    def _append_unique(self, detected: list[TechStack], *stacks: TechStack) -> None:
+        for stack in stacks:
+            if stack != TechStack.UNKNOWN and stack not in detected:
+                detected.append(stack)
 
     def _detect_stacks(self, target_files: list[str], prompt_lower: str) -> list[TechStack]:
         detected: list[TechStack] = []
         for file_path in target_files:
             lower = file_path.lower()
-            if lower.endswith(".blade.php"):
-                ext = "blade.php"
-            elif "." in lower:
-                ext = lower.rsplit(".", 1)[1]
-            else:
-                ext = ""
+            ext = "blade.php" if lower.endswith(".blade.php") else (lower.rsplit(".", 1)[1] if "." in lower else "")
             stack = TechStack.from_extension(ext)
-            if stack != TechStack.UNKNOWN and stack not in detected:
-                detected.append(stack)
-            if ext in ("tsx", "jsx") and TechStack.TYPESCRIPT not in detected:
-                detected.append(TechStack.TYPESCRIPT)
+            self._append_unique(detected, stack)
+            if ext in ("php", "blade.php"):
+                self._append_unique(detected, TechStack.PHP)
+            elif ext in ("tsx", "jsx"):
+                self._append_unique(detected, TechStack.TYPESCRIPT, TechStack.JAVASCRIPT)
+            elif ext in ("ts", "mts", "cts"):
+                self._append_unique(detected, TechStack.JAVASCRIPT)
 
-        keyword_maps: tuple[tuple[str, TechStack], ...] = (
-            ("golang", TechStack.GOLANG),
-            (r"\bgo\b", TechStack.GOLANG),
-            ("laravel", TechStack.LARAVEL),
-            (r"\bphp\b", TechStack.LARAVEL),
-            ("react", TechStack.REACT),
-            ("typescript", TechStack.TYPESCRIPT),
-            ("inertia", TechStack.INERTIA),
+        keyword_maps: tuple[tuple[str, tuple[TechStack, ...]], ...] = (
+            (r"\b(?:golang|goroutines?|channels?)\b|\bgo\b", (TechStack.GOLANG,)),
+            (r"\b(?:laravel|eloquent|artisan|blade)\b", (TechStack.LARAVEL, TechStack.PHP)),
+            (r"\bphp\b", (TechStack.PHP, TechStack.LARAVEL)),
+            (r"\binertia\b", (TechStack.INERTIA, TechStack.REACT, TechStack.JAVASCRIPT)),
+            (r"\breact\b", (TechStack.REACT, TechStack.JAVASCRIPT)),
+            (r"\btypescript\b", (TechStack.TYPESCRIPT, TechStack.JAVASCRIPT)),
+            (r"\b(?:javascript|ecmascript|es202\d|es6|nodejs)\b|\bjs\b", (TechStack.JAVASCRIPT,)),
+            (
+                r"\b(?:python|fastapi|pydantic|pandas|polars|numpy|qdrant|redis|falkordb|sqlalchemy|httpx|asyncio|uvicorn|pytest)\b",
+                (TechStack.PYTHON,),
+            ),
         )
-        for pattern, stack in keyword_maps:
-            if re.search(pattern, prompt_lower) and stack not in detected:
-                detected.append(stack)
+        for pattern, stacks in keyword_maps:
+            if re.search(pattern, prompt_lower):
+                self._append_unique(detected, *stacks)
 
         return detected if detected else [TechStack.UNKNOWN]
 
@@ -134,13 +107,10 @@ class SemanticIntentRouterStage(IPipelineStage):
 
         if is_query_phrase and not has_edit_keyword:
             return IntentType.CHAT_QUERY
-
         if any(kw in prompt_lower for kw in _COMPLEX_DAG_KEYWORDS):
             return IntentType.COMPLEX_DAG
-
         if has_edit_keyword or (target_files and not is_query_phrase):
             return IntentType.DIRECT_EDIT
-
         return IntentType.CHAT_QUERY
 
     async def execute(self, context: ContextT) -> ContextT:

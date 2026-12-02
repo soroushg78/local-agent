@@ -130,7 +130,13 @@ async def test_stage_3_intent_router_classification() -> None:
 
     res_multi = await stage.execute(PipelineContext.create_initial("multi-1", "Fix bug in app.blade.php, Controller.php, and App.tsx"))
     assert res_multi.intent == IntentType.DIRECT_EDIT
-    assert {TechStack.LARAVEL, TechStack.REACT, TechStack.TYPESCRIPT}.issubset(set(res_multi.active_stacks))
+    assert {TechStack.LARAVEL, TechStack.PHP, TechStack.REACT, TechStack.TYPESCRIPT, TechStack.JAVASCRIPT}.issubset(set(res_multi.active_stacks))
+
+    res_py = await stage.execute(PipelineContext.create_initial("py-1", "Implement FastAPI route with Pydantic and Polars in api/main.py"))
+    assert res_py.intent == IntentType.DIRECT_EDIT and TechStack.PYTHON in res_py.active_stacks
+
+    res_js = await stage.execute(PipelineContext.create_initial("js-1", "Explain JavaScript fetch streaming in stream.js"))
+    assert res_js.intent == IntentType.CHAT_QUERY and TechStack.JAVASCRIPT in res_js.active_stacks
 
 
 @pytest.mark.asyncio

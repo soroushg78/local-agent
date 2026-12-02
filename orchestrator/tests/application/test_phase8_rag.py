@@ -27,14 +27,36 @@ async def test_doc_ingestion_service_end_to_end() -> None:
             encoding="utf-8",
         )
 
+        # Nested hierarchy stack resolution: php/core -> PHP, php/laravel -> LARAVEL, javascript/core -> JAVASCRIPT, python -> PYTHON
+        for sub, fname in [
+            ("php/core", "types.md"),
+            ("php/laravel", "eloquent.md"),
+            ("javascript/core", "async.md"),
+            ("javascript/react", "hooks.md"),
+            ("javascript/inertia", "visits.md"),
+            ("python", "fastapi.md"),
+        ]:
+            d = root / sub
+            d.mkdir(parents=True, exist_ok=True)
+            (d / fname).write_text(f"# {sub}\n\nExample content for {sub}.", encoding="utf-8")
+
         chunker = MarkdownChunker()
         infinity = InfinityAdapter(in_memory=True)
         qdrant = QdrantAdapter(in_memory=True)
         service = DocIngestionService(chunker, infinity, qdrant)
 
         total = await service.ingest_directory(root)
-        assert total >= 1
-        assert len(qdrant._mem_store) >= 1
+        assert total >= 7
+        stacks_seen = {chunk.stack for chunk, _ in qdrant._mem_store.values()}
+        assert {
+            TechStack.GOLANG,
+            TechStack.PHP,
+            TechStack.LARAVEL,
+            TechStack.JAVASCRIPT,
+            TechStack.REACT,
+            TechStack.INERTIA,
+            TechStack.PYTHON,
+        }.issubset(stacks_seen)
 
         # Check non-existent directory
         assert await service.ingest_directory(root / "nonexistent") == 0

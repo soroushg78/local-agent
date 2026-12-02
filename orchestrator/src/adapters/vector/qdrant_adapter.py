@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections.abc import Sequence
 from typing import Any
@@ -19,6 +20,25 @@ def _cosine(a: Sequence[float], b: Sequence[float]) -> float:
     na = sum(x * x for x in a) ** 0.5
     nb = sum(y * y for y in b) ** 0.5
     return float(dot / (na * nb)) if na > 0.0 and nb > 0.0 else 0.0
+
+
+def _point_id(chunk_id: str) -> int:
+    return int(chunk_id) if chunk_id.isdigit() else int(hashlib.sha256(chunk_id.encode("utf-8")).hexdigest()[:15], 16)
+
+
+def _hit_to_chunk(hit: Any) -> DocChunk:
+    p = hit.payload or {}
+    meta_raw = p.get("metadata", [])
+    meta = tuple((k, v) for k, v in meta_raw) if isinstance(meta_raw, list) else ()
+    return DocChunk(
+        chunk_id=str(p.get("chunk_id", str(hit.id))),
+        content=str(p.get("content", "")),
+        source_path=str(p.get("source_path", "")),
+        stack=TechStack(p.get("stack", TechStack.UNKNOWN.value)),
+        heading=str(p.get("heading", "")),
+        dense_score=float(hit.score),
+        metadata=meta,
+    )
 
 
 class QdrantAdapter(IVectorStore):
@@ -47,14 +67,10 @@ class QdrantAdapter(IVectorStore):
 
                 client = AsyncQdrantClient(host=self._host, port=self._port, timeout=5)
                 collections = await client.get_collections()
-                names = [c.name for c in collections.collections]
-                if self._collection_name not in names:
+                if self._collection_name not in [c.name for c in collections.collections]:
                     await client.create_collection(
                         collection_name=self._collection_name,
-                        vectors_config=models.VectorParams(
-                            size=384,
-                            distance=models.Distance.COSINE,
-                        ),
+                        vectors_config=models.VectorParams(size=384, distance=models.Distance.COSINE),
                     )
                 self._client = client
             except Exception as exc:
@@ -63,11 +79,7 @@ class QdrantAdapter(IVectorStore):
                 self._client = None
         return self._client
 
-    async def upsert_chunks(
-        self,
-        chunks: Sequence[DocChunk],
-        embeddings: Sequence[Sequence[float]],
-    ) -> int:
+    async def upsert_chunks(self, chunks: Sequence[DocChunk], embeddings: Sequence[Sequence[float]]) -> int:
         """Upserts chunks with dense embeddings into Qdrant or memory."""
         if not chunks:
             return 0
@@ -77,7 +89,7 @@ class QdrantAdapter(IVectorStore):
 
             points = [
                 models.PointStruct(
-                    id=i if chunk.chunk_id.isdigit() else abs(hash(chunk.chunk_id)),
+                    id=_point_id(chunk.chunk_id),
                     vector=list(emb),
                     payload={
                         "chunk_id": chunk.chunk_id,
@@ -88,7 +100,7 @@ class QdrantAdapter(IVectorStore):
                         "metadata": list(chunk.metadata),
                     },
                 )
-                for i, (chunk, emb) in enumerate(zip(chunks, embeddings))
+                for chunk, emb in zip(chunks, embeddings)
             ]
             await client.upsert(collection_name=self._collection_name, points=points)
             return len(chunks)
@@ -112,17 +124,13 @@ class QdrantAdapter(IVectorStore):
         if client is not None:
             from qdrant_client import models
 
-            filter_cond = None
-            if stack_vals:
-                filter_cond = models.Filter(
-                    should=[
-                        models.FieldCondition(
-                            key="stack",
-                            match=models.MatchValue(value=v),
-                        )
-                        for v in stack_vals
-                    ]
+            filter_cond = (
+                models.Filter(
+                    should=[models.FieldCondition(key="stack", match=models.MatchValue(value=v)) for v in stack_vals]
                 )
+                if stack_vals
+                else None
+            )
             if hasattr(client, "query_points"):
                 res = await client.query_points(
                     collection_name=self._collection_name,
@@ -138,33 +146,14 @@ class QdrantAdapter(IVectorStore):
                     query_filter=filter_cond,
                     limit=limit,
                 )
-            out: list[DocChunk] = []
-            for hit in results:
-                p = hit.payload or {}
-                st = TechStack(p.get("stack", TechStack.UNKNOWN.value))
-                meta_raw = p.get("metadata", [])
-                meta = tuple((k, v) for k, v in meta_raw) if isinstance(meta_raw, list) else ()
-                out.append(
-                    DocChunk(
-                        chunk_id=str(p.get("chunk_id", str(hit.id))),
-                        content=str(p.get("content", "")),
-                        source_path=str(p.get("source_path", "")),
-                        stack=st,
-                        heading=str(p.get("heading", "")),
-                        dense_score=float(hit.score),
-                        metadata=meta,
-                    )
-                )
-            return out
+            return [_hit_to_chunk(hit) for hit in results]
 
         scored: list[tuple[float, DocChunk]] = []
         for chunk, emb in self._mem_store.values():
             if stack_vals and chunk.stack.value not in stack_vals:
                 continue
-            dense = _cosine(query_vector, emb)
             bonus = 0.1 if query_text.lower() in chunk.content.lower() else 0.0
-            score = dense + bonus
-            scored.append((score, chunk))
+            scored.append((_cosine(query_vector, emb) + bonus, chunk))
 
         scored.sort(key=lambda x: x[0], reverse=True)
         return [

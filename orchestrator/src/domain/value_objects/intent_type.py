@@ -18,10 +18,13 @@ class TechStack(StrEnum):
     """Supported target technology stacks for AST parsing and Hybrid RAG filtering."""
 
     GOLANG = "golang"
+    PHP = "php"
     LARAVEL = "laravel"
+    JAVASCRIPT = "javascript"
     REACT = "react"
     TYPESCRIPT = "typescript"
     INERTIA = "inertia"
+    PYTHON = "python"
     UNKNOWN = "unknown"
 
     @classmethod
@@ -32,10 +35,15 @@ class TechStack(StrEnum):
             "go": cls.GOLANG,
             "php": cls.LARAVEL,
             "blade.php": cls.LARAVEL,
+            "js": cls.JAVASCRIPT,
+            "mjs": cls.JAVASCRIPT,
+            "cjs": cls.JAVASCRIPT,
             "tsx": cls.REACT,
             "jsx": cls.REACT,
             "ts": cls.TYPESCRIPT,
             "mts": cls.TYPESCRIPT,
             "cts": cls.TYPESCRIPT,
+            "py": cls.PYTHON,
+            "pyi": cls.PYTHON,
         }
         return mapping.get(normalized, cls.UNKNOWN)

@@ -6,6 +6,7 @@ import logging
 from collections.abc import Sequence
 
 from src.domain.entities.doc_chunk import DocChunk
+from src.domain.value_objects.intent_type import TechStack
 from src.ports.inbound.pipeline_stage_port import ContextT, IPipelineStage
 from src.ports.outbound.embedding_port import IEmbeddingProvider, IRerankerProvider
 from src.ports.outbound.telemetry_port import ITelemetrySink, TelemetryEvent
@@ -47,10 +48,11 @@ class HybridRagRetrievalStage(IPipelineStage):
             return context
 
         query_vector = await self._embedding_provider.embed_query(query_text)
+        specific_stacks = [s for s in context.active_stacks if s != TechStack.UNKNOWN]
         candidates = await self._vector_store.hybrid_search(
             query_text=query_text,
             query_vector=query_vector,
-            stacks=context.active_stacks if context.active_stacks else None,
+            stacks=specific_stacks or None,
             limit=self._candidate_limit,
         )
 
