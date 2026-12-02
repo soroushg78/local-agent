@@ -10,7 +10,7 @@ from src.ports.inbound.pipeline_stage_port import ContextT, IPipelineStage
 
 _PATH_TAG_RE = re.compile(r"<path>\s*(.*?)\s*</path>", re.DOTALL | re.IGNORECASE)
 _FILE_PATH_RE = re.compile(
-    r"\b([a-zA-Z0-9_\-./\\]+\.(?:blade\.php|go|php|tsx|jsx|ts|mjs|cjs|js|py|pyi|json|yaml|yml|html|css|sql))(?::\d+)*\b",
+    r"\b([a-zA-Z0-9_\-./\\]+\.(?:blade\.php|go|php|tsx|jsx|ts|mjs|cjs|js|py|pyi|sh|bash|conf|json|yaml|yml|html|css|sql)|(?:[a-zA-Z0-9_\-./\\]+/)?Dockerfile(?:\.[a-zA-Z0-9_\-]+)?|(?:\.htaccess))(?::\d+)*\b",
     re.IGNORECASE,
 )
 _TOOL_RESULT_PREFIXES = (
@@ -64,6 +64,9 @@ class SemanticIntentRouterStage(IPipelineStage):
         detected: list[TechStack] = []
         for file_path in target_files:
             lower = file_path.lower()
+            if lower.endswith("dockerfile") or ".dockerfile" in lower or lower.endswith(".htaccess") or lower.endswith(".conf"):
+                self._append_unique(detected, TechStack.DEVOPS)
+                continue
             ext = "blade.php" if lower.endswith(".blade.php") else (lower.rsplit(".", 1)[1] if "." in lower else "")
             stack = TechStack.from_extension(ext)
             self._append_unique(detected, stack)
@@ -93,6 +96,10 @@ class SemanticIntentRouterStage(IPipelineStage):
             (r"\b(?:postgresql|postgres|psql|pgvector|jsonb|plpgsql)\b", (TechStack.POSTGRESQL,)),
             (r"\b(?:mysql|innodb|mysqldump|mariadb)\b", (TechStack.MYSQL,)),
             (r"\b(?:sqlite|sqlite3|fts5|pragma)\b", (TechStack.SQLITE,)),
+            (
+                r"\b(?:docker|dockerfile|docker-compose|compose\.ya?ml|container|nginx|apache|httpd|htaccess|virtualhost|mod_rewrite|mod_proxy|bash|shell|linux|systemd|systemctl|chmod|chown|cron|crontab|ufw|iptables|ssh|reverse\s+proxy|certbot)\b",
+                (TechStack.DEVOPS,),
+            ),
         )
         for pattern, stacks in keyword_maps:
             if re.search(pattern, prompt_lower):

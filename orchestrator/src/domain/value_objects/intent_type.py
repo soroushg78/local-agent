@@ -26,6 +26,7 @@ class TechStack(StrEnum):
     INERTIA = "inertia"
     TAILWIND = "tailwind"
     PYTHON = "python"
+    DEVOPS = "devops"
     MONGODB = "mongodb"
     POSTGRESQL = "postgresql"
     MYSQL = "mysql"
@@ -50,6 +51,9 @@ class TechStack(StrEnum):
             "cts": cls.TYPESCRIPT,
             "py": cls.PYTHON,
             "pyi": cls.PYTHON,
+            "sh": cls.DEVOPS,
+            "bash": cls.DEVOPS,
+            "dockerfile": cls.DEVOPS,
             "sql": cls.POSTGRESQL,
             "sqlite": cls.SQLITE,
             "sqlite3": cls.SQLITE,

@@ -1,6 +1,6 @@
 # Symphonic RAG Documentation Catalog (`DOCS_CATALOG.md`)
 
-> **Single-file index for AI agents and developers.** Read this file instead of scanning `docs_corpus/` (3,969 files, 832,134 lines).
+> **Single-file index for AI agents and developers.** Read this file instead of scanning `docs_corpus/` (4,307 files, 916,852 lines).
 
 ---
 
@@ -8,7 +8,7 @@
 - **Collection:** `symphonic_docs` on Qdrant (`http://localhost:6333`)
 - **Embedding Model:** `BAAI/bge-small-en-v1.5` (384 dimensions) via Infinity (`http://localhost:7997`)
 - **Chunking Strategy:** `MarkdownChunker` (`max_chunk_chars=1200`, preserves fenced code blocks intact)
-- **Total Indexed Chunks:** **29,238** (across **3,969** Markdown files / **832,134** lines)
+- **Total Indexed Chunks:** **32,665** (across **4,307** Markdown files / **916,852** lines)
 
 ---
 
@@ -40,17 +40,21 @@
 | `docs_corpus/databases/postgresql/` | Official PostgreSQL SGML docs (`postgres/postgres`: SQL, JSON/JSONB, GIN/GiST, MVCC, CTEs, PL/pgSQL) | 65 | 38,405 | 1,975 | `postgresql` |
 | `docs_corpus/databases/mysql/` | MariaDB/MySQL SQL Knowledge Base + PlanetScale + InnoDB/JSON tuning guides | 98 | 14,832 | 666 | `mysql` |
 | `docs_corpus/databases/sqlite/` | Official `sqlite.org` reference + `sqlite/sqlite` (`SELECT`, `WITH`, `FTS5`, `JSON`, `WAL`, `PRAGMA`) | 39 | 16,345 | 847 | `sqlite` |
-| **Total** | **24 Categories** | **3,969** | **832,134** | **29,238** | — |
+| `docs_corpus/devops/docker/` | Official Docker (`docker/docs`: Compose, Build, Networking, Storage, Dockerfile & CLI references) | 183 | 39,258 | 1,369 | `devops` |
+| `docs_corpus/devops/nginx/` | Official Nginx (`nginx/documentation`: Admin Guide, Reverse Proxy, Load Balancing, SSL/TLS, Technical Specs) | 79 | 20,458 | 949 | `devops` |
+| `docs_corpus/devops/apache/` | Official Apache HTTP Server (`apache/httpd`: VirtualHosts, `mod_rewrite`, `mod_proxy`, `mod_ssl`, `.htaccess`, `core`) | 56 | 15,582 | 555 | `devops` |
+| `docs_corpus/devops/linux_bash/` | Official GNU Bash Reference Manual + thematic Linux/DevOps CLI guides (`systemd`, `ssh`, `ufw`, `chmod`, `awk`, `sed`, `tar`) | 20 | 9,420 | 554 | `devops` |
+| **Total** | **28 Categories** | **4,307** | **916,852** | **32,665** | — |
 
 ---
 
 ## 3. How Stack Routing Works (`s3_intent_router.py` -> `s7_hybrid_rag_retriever.py`)
-- **Language / Framework Detection:** Stage 3 inspects file extensions (`.go`, `.php`, `.blade.php`, `.js`, `.ts`, `.tsx`, `.py`, `.sql`, `.sqlite3`) and keywords (`laravel`, `inertia`, `react`, `tailwind`, `pytorch`, `plotly`, `seaborn`, `sklearn`, `sqlalchemy`, `fastapi`, `mongodb`, `postgresql`, `mysql`, `sqlite`, etc.).
+- **Language / Framework Detection:** Stage 3 inspects file extensions (`.go`, `.php`, `.blade.php`, `.js`, `.ts`, `.tsx`, `.py`, `.sh`, `.bash`, `.conf`, `Dockerfile`, `.htaccess`, `.sql`, `.sqlite3`) and keywords (`laravel`, `inertia`, `react`, `tailwind`, `pytorch`, `plotly`, `seaborn`, `sklearn`, `sqlalchemy`, `fastapi`, `docker`, `nginx`, `apache`, `bash`, `systemd`, `mongodb`, `postgresql`, `mysql`, `sqlite`, etc.).
 - **Multi-Stack Expansion:**
   - `.php` / `laravel` queries search both `laravel` and `php`.
   - `.ts` / `.tsx` / `react` / `inertia` queries also include `javascript`.
   - Generic `.sql` or generic SQL queries (when no specific DB is named) search `postgresql`, `mysql`, and `sqlite` together.
-  - Unknown/general queries (`TechStack.UNKNOWN`) drop the stack filter and search across all 29,238 chunks.
+  - Unknown/general queries (`TechStack.UNKNOWN`) drop the stack filter and search across all 32,665 chunks.
 
 ---
 
@@ -68,5 +72,5 @@ POST http://localhost:8000/admin/ingest-docs
 ---
 
 ## 5. Remaining Optional Additions (Not Indexed)
-- **DevOps / Infra CLI:** No dedicated Docker Compose, Kubernetes, Nginx, or Linux/Bash documentation corpus.
+- **Kubernetes / Terraform:** Not included (local Docker Compose + Nginx/Apache + Linux/Bash are covered).
 - **DuckDB Full Docs:** Covered concisely in `docs_corpus/python/data_stack/` rather than full `duckdb-web` markdown tree.
