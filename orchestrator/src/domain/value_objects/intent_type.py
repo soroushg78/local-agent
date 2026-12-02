@@ -24,6 +24,7 @@ class TechStack(StrEnum):
     REACT = "react"
     TYPESCRIPT = "typescript"
     INERTIA = "inertia"
+    TAILWIND = "tailwind"
     PYTHON = "python"
     MONGODB = "mongodb"
     POSTGRESQL = "postgresql"

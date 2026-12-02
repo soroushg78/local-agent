@@ -1,6 +1,6 @@
 # Symphonic RAG Documentation Catalog (`DOCS_CATALOG.md`)
 
-> **Single-file index for AI agents and developers.** Read this file instead of scanning `docs_corpus/` (3,632 files, 735,535 lines).
+> **Single-file index for AI agents and developers.** Read this file instead of scanning `docs_corpus/` (3,969 files, 832,134 lines).
 
 ---
 
@@ -8,7 +8,7 @@
 - **Collection:** `symphonic_docs` on Qdrant (`http://localhost:6333`)
 - **Embedding Model:** `BAAI/bge-small-en-v1.5` (384 dimensions) via Infinity (`http://localhost:7997`)
 - **Chunking Strategy:** `MarkdownChunker` (`max_chunk_chars=1200`, preserves fenced code blocks intact)
-- **Total Indexed Chunks:** **25,943** (across **3,632** Markdown files / **735,535** lines)
+- **Total Indexed Chunks:** **29,238** (across **3,969** Markdown files / **832,134** lines)
 
 ---
 
@@ -21,6 +21,7 @@
 | `docs_corpus/javascript/core/` | Official MDN JavaScript (`mdn/content`) + TypeScript Handbook (`microsoft/TypeScript-Website`) | 293 | 69,046 | 2,678 | `javascript` |
 | `docs_corpus/javascript/react/` | Official React 19 (`reactjs/react.dev`: `learn` + `reference`) | 186 | 95,427 | 2,903 | `react` |
 | `docs_corpus/javascript/inertia/` | Official Inertia.js v2 (`inertiajs/docs/v2`) + Laravel/React patterns | 47 | 12,779 | 385 | `inertia` |
+| `docs_corpus/javascript/tailwindcss/` | Official Tailwind CSS docs (`tailwindlabs/tailwindcss.com` with utility-class CSS tables) | 197 | 34,123 | 786 | `tailwind` |
 | `docs_corpus/golang/` | Official Go (`golang/website`: Effective Go, tutorials, `database/sql`, modules, security, GC) | 76 | 23,991 | 944 | `golang` |
 | `docs_corpus/python/core/` | Official CPython (`Doc/tutorial` + `Doc/reference`) + typing/asyncio/pytest guides | 30 | 19,666 | 708 | `python` |
 | `docs_corpus/python/fastapi/` | Official `fastapi/fastapi` (`tutorial` + `advanced` with inlined `docs_src` code) | 88 | 22,033 | 700 | `python` |
@@ -32,22 +33,24 @@
 | `docs_corpus/python/numpy/` | Official NumPy User Guide (`numpy/numpy`) | 38 | 14,951 | 531 | `python` |
 | `docs_corpus/python/plotly/` | Official Plotly Python docs (`plotly/plotly.py`) | 159 | 37,424 | 1,344 | `python` |
 | `docs_corpus/python/seaborn/` | Official Seaborn tutorials & API notebooks (`mwaskom/seaborn`) | 90 | 6,376 | 164 | `python` |
-| `docs_corpus/python/data_stack/` | Curated reference guides: DuckDB, PyArrow, Scikit-learn, Qdrant, Redis, FalkorDB, SQLAlchemy 2.0 | 3 | 246 | 9 | `python` |
+| `docs_corpus/python/sklearn/` | Official Scikit-learn User Guide (`scikit-learn/scikit-learn`) | 45 | 25,037 | 1,076 | `python` |
+| `docs_corpus/python/sqlalchemy/` | Official SQLAlchemy 2.0 ORM & Core docs (`sqlalchemy/sqlalchemy`) | 95 | 37,439 | 1,433 | `python` |
+| `docs_corpus/python/data_stack/` | Curated reference guides: DuckDB, PyArrow, Qdrant, Redis, FalkorDB | 3 | 246 | 9 | `python` |
 | `docs_corpus/databases/mongodb/` | Official MongoDB Manual (`mongodb/docs`: CRUD, aggregation, indexes, operators, modeling) | 1,134 | 200,609 | 5,913 | `mongodb` |
 | `docs_corpus/databases/postgresql/` | Official PostgreSQL SGML docs (`postgres/postgres`: SQL, JSON/JSONB, GIN/GiST, MVCC, CTEs, PL/pgSQL) | 65 | 38,405 | 1,975 | `postgresql` |
 | `docs_corpus/databases/mysql/` | MariaDB/MySQL SQL Knowledge Base + PlanetScale + InnoDB/JSON tuning guides | 98 | 14,832 | 666 | `mysql` |
 | `docs_corpus/databases/sqlite/` | Official `sqlite.org` reference + `sqlite/sqlite` (`SELECT`, `WITH`, `FTS5`, `JSON`, `WAL`, `PRAGMA`) | 39 | 16,345 | 847 | `sqlite` |
-| **Total** | **21 Categories** | **3,632** | **735,535** | **25,943** | — |
+| **Total** | **24 Categories** | **3,969** | **832,134** | **29,238** | — |
 
 ---
 
 ## 3. How Stack Routing Works (`s3_intent_router.py` -> `s7_hybrid_rag_retriever.py`)
-- **Language / Framework Detection:** Stage 3 inspects file extensions (`.go`, `.php`, `.blade.php`, `.js`, `.ts`, `.tsx`, `.py`, `.sql`, `.sqlite3`) and keywords (`laravel`, `inertia`, `react`, `pytorch`, `plotly`, `seaborn`, `fastapi`, `mongodb`, `postgresql`, `mysql`, `sqlite`, etc.).
+- **Language / Framework Detection:** Stage 3 inspects file extensions (`.go`, `.php`, `.blade.php`, `.js`, `.ts`, `.tsx`, `.py`, `.sql`, `.sqlite3`) and keywords (`laravel`, `inertia`, `react`, `tailwind`, `pytorch`, `plotly`, `seaborn`, `sklearn`, `sqlalchemy`, `fastapi`, `mongodb`, `postgresql`, `mysql`, `sqlite`, etc.).
 - **Multi-Stack Expansion:**
   - `.php` / `laravel` queries search both `laravel` and `php`.
   - `.ts` / `.tsx` / `react` / `inertia` queries also include `javascript`.
   - Generic `.sql` or generic SQL queries (when no specific DB is named) search `postgresql`, `mysql`, and `sqlite` together.
-  - Unknown/general queries (`TechStack.UNKNOWN`) drop the stack filter and search across all 25,943 chunks.
+  - Unknown/general queries (`TechStack.UNKNOWN`) drop the stack filter and search across all 29,238 chunks.
 
 ---
 
@@ -64,7 +67,6 @@ POST http://localhost:8000/admin/ingest-docs
 
 ---
 
-## 5. Known Coverage Gaps (Not Currently in `docs_corpus/`)
-- **CSS / Tailwind CSS:** No Tailwind v3/v4 docs are indexed yet.
-- **Full Scikit-learn / SQLAlchemy 2.0 / DuckDB / Docker / Nginx docs:** Only concise reference summaries exist in `docs_corpus/python/data_stack/` (9 chunks).
-- **Testing / Infra CLI tools:** No dedicated Docker Compose, Kubernetes, or Linux/Bash documentation corpus.
+## 5. Remaining Optional Additions (Not Indexed)
+- **DevOps / Infra CLI:** No dedicated Docker Compose, Kubernetes, Nginx, or Linux/Bash documentation corpus.
+- **DuckDB Full Docs:** Covered concisely in `docs_corpus/python/data_stack/` rather than full `duckdb-web` markdown tree.

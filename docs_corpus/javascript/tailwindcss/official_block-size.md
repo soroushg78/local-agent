@@ -1,0 +1,165 @@
+# block-size
+
+Utilities for setting the block size of an element.
+
+| Utility Class | CSS Properties |
+|:---|:---|
+| `block-` | `block-size: calc(var(--spacing) * );` |
+| `block-` | `block-size: calc( * 100%);` |
+| `block-auto` | `block-size: auto;` |
+| `block-px` | `block-size: 1px;` |
+| `block-full` | `block-size: 100%;` |
+| `block-screen` | `block-size: 100vh;` |
+| `block-dvh` | `block-size: 100dvh;` |
+| `block-dvw` | `block-size: 100dvw;` |
+| `block-lvh` | `block-size: 100lvh;` |
+| `block-lvw` | `block-size: 100lvw;` |
+| `block-svh` | `block-size: 100svh;` |
+| `block-svw` | `block-size: 100svw;` |
+| `block-min` | `block-size: min-content;` |
+| `block-max` | `block-size: max-content;` |
+| `block-fit` | `block-size: fit-content;` |
+| `block-lh` | `block-size: 1lh;` |
+| `block-(<custom-property>)` | `block-size: var(<custom-property>);` |
+| `block-[]` | `block-size: ;` |
+
+## Examples
+
+### Basic example
+
+Use `block-` utilities like `block-24` and `block-64` to set an element to a fixed block size based on the spacing scale:
+
+  {
+    
+      
+        block-96
+      
+      
+        block-80
+      
+      
+        block-64
+      
+      
+        block-48
+      
+      
+        block-40
+      
+      
+        block-32
+      
+      
+        block-24
+      
+    
+  }
+
+```html
+<!-- [!code classes:block-96,block-80,block-64,block-48,block-40,block-32,block-24] -->
+<div class="block-96 ...">block-96</div>
+<div class="block-80 ...">block-80</div>
+<div class="block-64 ...">block-64</div>
+<div class="block-48 ...">block-48</div>
+<div class="block-40 ...">block-40</div>
+<div class="block-32 ...">block-32</div>
+<div class="block-24 ...">block-24</div>
+```
+
+### Using a percentage
+
+Use `block-full` or `block-` utilities like `block-1/2` and `block-2/5` to give an element a percentage-based block size:
+
+  {
+    
+      
+        
+        
+          block-full
+        
+      
+      
+        
+        
+          block-9/10
+        
+      
+      
+        
+        
+          block-3/4
+        
+      
+      
+        
+        
+          block-1/2
+        
+      
+      
+        
+        
+          block-1/3
+        
+      
+    
+  }
+
+```html
+<!-- [!code classes:block-9/10,block-3/4,block-1/2,block-1/3,block-full] -->
+<div class="block-full ...">block-full</div>
+<div class="block-9/10 ...">block-9/10</div>
+<div class="block-3/4 ...">block-3/4</div>
+<div class="block-1/2 ...">block-1/2</div>
+<div class="block-1/3 ...">block-1/3</div>
+```
+
+### Matching viewport
+
+Use the `block-screen` utility to make an element span the entire block size of the viewport:
+
+```html
+<!-- [!code classes:block-screen] -->
+<div class="block-screen">
+  <!-- ... -->
+</div>
+```
+
+### Matching dynamic viewport
+
+Use the `block-dvh` utility to make an element span the entire block size of the viewport, which changes as the browser UI expands or contracts:
+
+```html
+<!-- [!code classes:block-dvh] -->
+<div class="block-dvh">
+  <!-- ... -->
+</div>
+```
+
+### Matching large viewport
+
+Use the `block-lvh` utility to set an element's block size to the largest possible size of the viewport:
+
+```html
+<!-- [!code classes:block-lvh] -->
+<div class="block-lvh">
+  <!-- ... -->
+</div>
+```
+
+### Matching small viewport
+
+Use the `block-svh` utility to set an element's block size to the smallest possible size of the viewport:
+
+```html
+<!-- [!code classes:block-svh] -->
+<div class="block-svh">
+  <!-- ... -->
+</div>
+```
+
+### Using a custom value
+
+### Responsive design
+
+## Customizing your theme
