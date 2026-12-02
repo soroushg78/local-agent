@@ -12,6 +12,7 @@ from src.adapters.llm.llm_prompt_transpiler import LlmPromptTranspilerAdapter
 from src.adapters.parser.markdown_chunker import MarkdownChunker
 from src.adapters.parser.treesitter_adapter import TreeSitterAdapter
 from src.adapters.telemetry.phoenix_otel_adapter import PhoenixOtelAdapter
+from src.adapters.telemetry.prompt_trace_logger import PromptTraceLogger
 from src.adapters.telemetry.websocket_hud_broadcaster import WebsocketHudBroadcaster
 from src.adapters.vector.qdrant_adapter import QdrantAdapter
 from src.application.services.doc_ingestion_service import DocIngestionService
@@ -62,6 +63,7 @@ class AppContainer:
     phoenix_sink: ITelemetrySink = field(
         default_factory=lambda: PhoenixOtelAdapter(enabled=False)
     )
+    prompt_trace_logger: PromptTraceLogger = field(default_factory=PromptTraceLogger)
     _llama_adapter: LlamaCppAdapter | None = None
     graph_store: IGraphStore | None = None
     state_store: IStateStore | None = None
@@ -136,6 +138,7 @@ class AppContainer:
             prompt_transpiler=transpiler,
             hud_broadcaster=broadcaster,
             phoenix_sink=phoenix,
+            prompt_trace_logger=PromptTraceLogger(log_dir=cfg.prompt_logs_dir),
             _llama_adapter=llama,
             graph_store=graph,
             state_store=state,

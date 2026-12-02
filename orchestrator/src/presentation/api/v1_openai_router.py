@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import time
 import urllib.parse
 import uuid
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from src.adapters.telemetry.prompt_trace_logger import snapshot_context
 from src.application.context.pipeline_context import PipelineContext
 from src.config.container import AppContainer
 from src.domain.entities.chat_message import ChatMessage, MessageRole
@@ -89,6 +91,15 @@ async def chat_completions(payload: ChatCompletionRequest, request: Request) -> 
     gen_config = _build_gen_config(payload, container)
     model_id = payload.model or container.settings.served_model_name
     session_id = request.headers.get("x-session-id") or request.headers.get("x-request-id") or uuid.uuid4().hex[:8]
+    trace = container.prompt_trace_logger.start_trace(
+        session_id=session_id,
+        model_id=model_id,
+        stream=bool(payload.stream),
+        raw_prompt=raw_prompt,
+        incoming_messages=domain_msgs,
+        gen_config=gen_config,
+    )
+    trace.record_transpilation(was_transpiled, english_spec)
 
     if container.pipeline_stages:
         ctx = PipelineContext.create_initial(
@@ -100,7 +111,10 @@ async def chat_completions(payload: ChatCompletionRequest, request: Request) -> 
         )
         try:
             for stage in container.pipeline_stages:
+                before = snapshot_context(ctx)
+                t_stage = time.perf_counter()
                 ctx = await stage.execute(ctx)
+                trace.record_stage(stage.stage_name, (time.perf_counter() - t_stage) * 1000.0, before, snapshot_context(ctx), ctx)
             domain_msgs = ctx.messages
             was_transpiled = ctx.was_transpiled
             english_spec = ctx.transpiled_prompt if was_transpiled else english_spec
@@ -109,20 +123,25 @@ async def chat_completions(payload: ChatCompletionRequest, request: Request) -> 
                 max_tokens=gen_config.max_tokens,
                 stop_sequences=gen_config.stop_sequences,
             )
-        except CircuitOpenError:
+        except CircuitOpenError as exc:
+            trace.record_circuit_breaker(str(exc))
+            trace.finalize("", error=f"CircuitOpenError: {exc}")
             if payload.stream:
                 return build_circuit_breaker_stream(model_id)
             return build_circuit_breaker_json(model_id)
 
     try:
         prompt_tokens = await container.tokenizer.count_messages_tokens(domain_msgs)
+        trace.record_token_count(prompt_tokens)
     except Exception as exc:
+        trace.finalize("", error=f"Tokenizer unavailable: {exc}")
         raise HTTPException(status_code=503, detail=f"Tokenizer unavailable: {exc}") from exc
 
     headers = {
         "X-Symphonic-Transpiled": "true" if was_transpiled else "false",
         "X-Symphonic-Prompt-Tokens": str(prompt_tokens),
         "X-Symphonic-Session-Id": session_id,
+        "X-Symphonic-Trace-File": trace.file_path.name,
     }
     if was_transpiled and english_spec:
         headers["X-Symphonic-Transpiled-Spec"] = _to_ascii_header(english_spec)
@@ -142,15 +161,19 @@ async def chat_completions(payload: ChatCompletionRequest, request: Request) -> 
                 config=gen_config,
                 model_id=model_id,
                 stream_guard=container.stream_guard,
+                trace=trace,
             ),
             media_type="text/event-stream",
             headers=headers,
         )
 
+    t_llm = time.perf_counter()
     try:
         reply_text = await container.llm_provider.complete(domain_msgs, config=gen_config)
         completion_tokens = await container.tokenizer.count_tokens(reply_text)
+        trace.finalize(reply_text, completion_tokens=completion_tokens, llm_duration_ms=(time.perf_counter() - t_llm) * 1000.0)
     except Exception as exc:
+        trace.finalize("", llm_duration_ms=(time.perf_counter() - t_llm) * 1000.0, error=f"LLM inference engine error: {exc}")
         raise HTTPException(status_code=503, detail=f"LLM inference engine error: {exc}") from exc
 
     response_body = ChatCompletionResponse(

@@ -157,6 +157,7 @@ services:
       - ./orchestrator/src:/app/src
       - ./docs_corpus:/app/docs_corpus:ro
       - ${HOST_PROJECTS_DIR:-./workspace}:/workspace:ro
+      - ./logs:/app/logs
     env_file:
       - .env
     depends_on:

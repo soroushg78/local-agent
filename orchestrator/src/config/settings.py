@@ -18,6 +18,7 @@ class AppSettings(BaseSettings):
     # Core Orchestrator
     environment: str = Field(default="development")
     log_level: str = Field(default="INFO")
+    prompt_logs_dir: str = Field(default="logs")
     orchestrator_port: int = Field(default=8000, ge=1, le=65535)
     served_model_name: str = Field(default="symphonic-qwen2.5-coder-7b")
 

@@ -50,3 +50,7 @@ Thumbs.db
 # Local interactive documentation HTML guides
 ARCHITECTURE_GUIDE.html
 PROJECT_BLUEPRINT.html
+
+# Per-prompt execution traces (generated at runtime)
+logs/*.md
+logs/*.log

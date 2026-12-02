@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 
+from src.adapters.telemetry.prompt_trace_logger import append_reasoning
 from src.domain.entities.chat_message import ChatMessage
 from src.ports.outbound.llm_provider_port import LLMGenerationConfig
 
@@ -83,7 +84,11 @@ class LlamaCppAdapter:
         choices = data.get("choices") or []
         if not choices:
             return ""
-        content = choices[0].get("message", {}).get("content", "")
+        msg = choices[0].get("message", {})
+        reasoning = msg.get("reasoning_content")
+        if reasoning:
+            append_reasoning(str(reasoning))
+        content = msg.get("content", "")
         return str(content)
 
     async def stream_chat(
@@ -115,7 +120,11 @@ class LlamaCppAdapter:
         choices = chunk.get("choices") or []
         if not choices:
             return ""
-        delta_content = choices[0].get("delta", {}).get("content")
+        delta = choices[0].get("delta", {})
+        reasoning = delta.get("reasoning_content")
+        if reasoning:
+            append_reasoning(str(reasoning))
+        delta_content = delta.get("content")
         return str(delta_content) if delta_content else ""
 
     async def count_tokens(self, text: str) -> int:

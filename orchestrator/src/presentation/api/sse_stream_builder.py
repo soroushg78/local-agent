@@ -8,6 +8,7 @@ import uuid
 
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from src.adapters.telemetry.prompt_trace_logger import PromptTraceSession
 from src.application.stream.ast_stream_guard import HybridAstStreamGuard
 from src.domain.entities.chat_message import ChatMessage
 from src.ports.outbound.llm_provider_port import ILLMProvider, LLMGenerationConfig
@@ -86,6 +87,7 @@ async def stream_openai_sse(
     config: LLMGenerationConfig,
     model_id: str,
     stream_guard: HybridAstStreamGuard | None = None,
+    trace: PromptTraceSession | None = None,
 ) -> AsyncIterator[str]:
     """Streams LLM tokens via SSE, intercepting code blocks with AST validation and micro-repair."""
     completion_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
@@ -100,9 +102,13 @@ async def stream_openai_sse(
 
     raw_stream = llm_provider.stream_chat(messages, config=config)
     guarded_stream = stream_guard.intercept_stream(raw_stream) if stream_guard is not None else raw_stream
+    collected: list[str] = []
+    err_msg: str | None = None
+    t0 = time.perf_counter()
 
     try:
         async for token_delta in guarded_stream:
+            collected.append(token_delta)
             chunk = ChatCompletionChunk(
                 id=completion_id,
                 created=created,
@@ -111,6 +117,7 @@ async def stream_openai_sse(
             )
             yield f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
     except Exception as exc:
+        err_msg = str(exc)
         err_chunk = ChatCompletionChunk(
             id=completion_id,
             created=created,
@@ -118,6 +125,13 @@ async def stream_openai_sse(
             choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(content=f"\n[Error: {exc}]"))],
         )
         yield f"data: {err_chunk.model_dump_json(exclude_none=True)}\n\n"
+    finally:
+        if trace is not None:
+            trace.finalize(
+                "".join(collected),
+                llm_duration_ms=(time.perf_counter() - t0) * 1000.0,
+                error=err_msg,
+            )
 
     end_chunk = ChatCompletionChunk(
         id=completion_id,
