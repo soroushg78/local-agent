@@ -26,6 +26,8 @@ _STACK_FOLDER_MAP: dict[str, TechStack] = {
     "python": TechStack.PYTHON,
     "py": TechStack.PYTHON,
     "fastapi": TechStack.PYTHON,
+    "pytorch": TechStack.PYTHON,
+    "torch": TechStack.PYTHON,
     "mongodb": TechStack.MONGODB,
     "mongo": TechStack.MONGODB,
     "postgresql": TechStack.POSTGRESQL,
@@ -43,6 +45,11 @@ def resolve_stack_from_path(file_path: Path, root_dir: Path) -> TechStack:
         rel_parts = (file_path.parent.name,)
 
     for segment in reversed(rel_parts):
+        stack = _STACK_FOLDER_MAP.get(segment.lower())
+        if stack is not None:
+            return stack
+
+    for segment in reversed(file_path.resolve().parts[:-1]):
         stack = _STACK_FOLDER_MAP.get(segment.lower())
         if stack is not None:
             return stack

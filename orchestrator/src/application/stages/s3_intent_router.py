@@ -85,7 +85,7 @@ class SemanticIntentRouterStage(IPipelineStage):
             (r"\btypescript\b", (TechStack.TYPESCRIPT, TechStack.JAVASCRIPT)),
             (r"\b(?:javascript|ecmascript|es202\d|es6|nodejs)\b|\bjs\b", (TechStack.JAVASCRIPT,)),
             (
-                r"\b(?:python|fastapi|pydantic|pandas|polars|numpy|qdrant|redis|falkordb|sqlalchemy|httpx|asyncio|uvicorn|pytest)\b",
+                r"\b(?:python|fastapi|pydantic|pandas|polars|numpy|pytorch|torch|cuda|autograd|qdrant|redis|falkordb|sqlalchemy|httpx|asyncio|uvicorn|pytest)\b",
                 (TechStack.PYTHON,),
             ),
             (r"\b(?:mongodb|mongo|mongosh|bson|objectid)\b", (TechStack.MONGODB,)),
