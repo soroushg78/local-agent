@@ -10,7 +10,7 @@
 * **GPU:** NVIDIA GeForce RTX 3050 Laptop (6GB VRAM) — *سقف مجاز مصرف در WSL2 (با کسر ~850MB مصرف WDDM ویندوز ۱۱): حداکثر **5.10 GB***
 * **CPU:** Intel Core i5-13450HX (10 Cores / 16 Threads)
 * **RAM:** 24GB DDR5 (سقف تخصیص کل به کانتینرهای داکر: **8 GB**)
-* **Target Stacks (RAG & AST):** Go (Golang), PHP 8.4 / Laravel 12, React 19, TypeScript, Inertia.js v2.
+* **Target Stacks (RAG & AST):** Go, PHP 8.4 / Laravel 12, JS/TS, React 19, Inertia.js v2, Tailwind CSS, Python (FastAPI, Pydantic, Polars, Pandas, PyTorch, NumPy, Plotly, Seaborn, Scikit-learn, SQLAlchemy), Databases (MongoDB, PostgreSQL, MySQL, SQLite), DevOps (Docker, Nginx, Apache, Linux/Bash).
 
 ### قانون طلایی تخصیص منابع:
 1. **انحصار ۱۰۰٪ VRAM برای `llama-server`:** هیچ کانتینر دیگری حق دسترسی به GPU ندارد.
@@ -90,15 +90,20 @@
 ```text
 symphonic-agent-orchestrator/
 ├── ARCHITECTURE.md                         # این سند مرجع
+├── DOCS_CATALOG.md                         # فهرست جامع ۲۸ دسته‌بندی مستندات RAG (۳۲,۶۶۵ چانک)
+├── PROGRESS.md                             # وضعیت پیشرفت فازها و توسعه‌های پس از فاز ۱۲
 ├── docker-compose.yml                      # ارکستراسیون ۶ کانتینر زیرساختی
 ├── .env.example                            # متغیرهای محیطی و تنظیمات قابل تعویض
+├── logs/                                   # لاگ اختصاصی هر پرامپت (یک فایل .md به ازای هر درخواست)
 ├── models/                                 # دایرکتوری مدل‌های GGUF (در فایل‌سیستم لینوکس WSL2)
 │   └── qwen2.5-coder-7b-instruct-iq4_xs.gguf
-├── docs_corpus/                            # مخزن فایل‌های Markdown داکیومنت‌ها
+├── docs_corpus/                            # مخزن ۴,۳۰۷ فایل Markdown داکیومنت‌های رسمی (۲۸ دسته)
+│   ├── php/ (core, laravel)
+│   ├── javascript/ (core, react, inertia, tailwindcss)
 │   ├── golang/
-│   ├── laravel/
-│   ├── react/
-│   └── inertia/
+│   ├── python/ (core, fastapi, pydantic, polars, pandas, httpx, pytorch, numpy, plotly, seaborn, sklearn, sqlalchemy, data_stack)
+│   ├── databases/ (mongodb, postgresql, mysql, sqlite)
+│   └── devops/ (docker, nginx, apache, linux_bash)
 ├── scripts/
 │   ├── verify_phase.py                     # اسکریپت تست خودکار هر فاز
 │   └── ingest_docs.py                      # اسکریپت CLI برای ایندکس کردن داکیومنت‌ها
@@ -110,7 +115,8 @@ symphonic-agent-orchestrator/
         ├── main.py                         # Bootstrapper و تزریق وابستگی‌ها (DI Container)
         ├── config/
         │   ├── settings.py                 # تنظیمات Pydantic BaseSettings
-        │   └── container.py                # سیم‌کشی Ports به Adapters (Dependency Injection)
+        │   ├── container.py                # سیم‌کشی Ports به Adapters (Dependency Injection)
+        │   └── pipeline_factory.py         # کارخانه ساخت پایپ‌لاین ۹ مرحله‌ای
         │
         ├── domain/                         # لایه ۱: هسته دامنه (بدون هیچ ایمپورت خارجی)
         │   ├── entities/
@@ -176,11 +182,13 @@ symphonic-agent-orchestrator/
         │   │   └── markdown_chunker.py     # برش‌دهنده Markdown با حفظ کامل بلوک‌های کد
         │   └── telemetry/
         │       ├── phoenix_otel_adapter.py # ارسال Traceها به Arize Phoenix
-        │       └── websocket_hud_broadcaster.py # ارسال زنده متریک‌ها به داشبورد کاکپیت
+        │       ├── websocket_hud_broadcaster.py # ارسال زنده متریک‌ها به داشبورد کاکپیت
+        │       └── prompt_trace_logger.py  # ثبت کامل هر پرامپت، مراحل، RAG و فکرهای مدل در logs/
         │
         └── presentation/                   # لایه ۵: ورودی‌های HTTP، WebSocket و رابط گرافیکی
             ├── api/
             │   ├── v1_openai_router.py     # اندپوینت‌های /v1/chat/completions و /v1/models
+            │   ├── sse_stream_builder.py   # سازنده استریم SSE و گارد AST خروجی
             │   └── admin_router.py         # اندپوینت‌های مدیریت RAG، ریست کش و ایندکس کد
             ├── schemas/
             │   └── openai_DTOs.py          # مدل‌های Pydantic سازگار با استاندارد OpenAI

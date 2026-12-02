@@ -9,6 +9,7 @@
 - **Embedding Model:** `BAAI/bge-small-en-v1.5` (384 dimensions) via Infinity (`http://localhost:7997`)
 - **Chunking Strategy:** `MarkdownChunker` (`max_chunk_chars=1200`, preserves fenced code blocks intact)
 - **Total Indexed Chunks:** **32,665** (across **4,307** Markdown files / **916,852** lines)
+- **Per-Prompt Traceability:** Every `/v1/chat/completions` turn writes a dedicated trace file in `logs/` recording which chunks (`source_path`, `score`), pipeline stages, and model thoughts were used.
 
 ---
 

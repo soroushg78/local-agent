@@ -19,7 +19,7 @@
 | **فاز ۹** | **ماشین وضعیت ضد آلزایمر و خردکن تسک (`DagTaskPlannerStage` + `RedisStateAdapter`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `redis_state_adapter.py` (پروتکل Redis در FalkorDB با فال‌بک In-Memory)، `s4_dag_planner.py` (خردکردن تسک به گام‌های DAG و فشرده‌سازی اپیزودیک تاریخچه)، ۶ تست پاس‌شده (`verify_phase.py --phase 9`). |
 | **فاز ۱۰** | **نگهبان ضد لوپ (`CircuitBreakerGuardStage`) و کامپایلر کانتکست (`KvAlignedPromptCompiler`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `s8_circuit_breaker.py` (انگشت‌نگاری اکشن و شکستن لوپ)، `s9_prompt_compiler.py` (چیدمان ۵ بلوک دترمینستیک KV-Cache و بودجه‌بندی توکن)، ۳ تست جدید (`verify_phase.py --phase 10`). |
 | **فاز ۱۱** | **بافر استریم هوشمند و گارد سینتکس خروجی (`HybridAstStreamGuard` & `MicroRepair`)** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | `xml_tag_detector.py` (ماشین وضعیت استریم تگ‌ها)، `micro_repair_service.py` (اصلاح خودکار خطای سینتکس با LLM)، `ast_stream_guard.py` (بافر کردن کد و تست سینتکس Tree-sitter)، ۳ تست جدید (`verify_phase.py --phase 11`). |
-| **فاز ۱۲** | **تست یکپارچه‌سازی نهایی (End-to-End) و اتصال به Roo Code و Continue** | **آماده شروع** 🚀 | اتصال واقعی VS Code به ارکستریتور و اجرای یک سناریوی کامل کدنویسی، مستندات کانفیگ و اندپوینت‌های ادمین. |
+| **فاز ۱۲** | **تست یکپارچه‌سازی نهایی (End-to-End) و اتصال به Roo Code و Continue** | **تکمیل و تایید شده (۱۰۰٪)** ✅ | تست کامل E2E پایپ‌لاین ۹ مرحله‌ای، Circuit Breaker، اندپوینت‌های `/admin/*` و فایل‌های کانفیگ Roo Code & Continue (`verify_phase.py --phase 12`). |
 
 ---
 
@@ -94,7 +94,7 @@
 ---
 
 ## ۴. نتایج ممیزی و کیفیت کد
-* **مجموع تست‌های پاس‌شده:** **۹۰ از ۹۰ تست پاس‌شده (۱۰۰٪ در ۳.۳۸ ثانیه)**.
+* **مجموع تست‌های پاس‌شده:** **۹۱ از ۹۱ تست پاس‌شده (۱۰۰٪)** در `verify_phase.py --phase 12`.
 * **بررسی تایپ استاتیک (`mypy --strict`):** **صفر خطا در تمامی فایل‌های سورس پروژه**.
 * **قانون تک‌مسئولیتی سخت‌گیرانه (Strict SRP):** تمام فایل‌های پروژه زیر ۲۰۰ خط کد هستند.
 * **خلوص معماری هگزاگونال:** صفر ایمپورت زیرساختی در لایه‌های دامنه، پورت و اپلیکیشن.
@@ -120,3 +120,20 @@
 | ۱۱ | بافر استریم هوشمند و گارد سینتکس خروجی (Stream Guard & Repair) | ✅ تکمیل | `verify_phase.py --phase 11` |
 | ۱۲ | تست یکپارچگی End-to-End، اندپوینت‌های ادمین و کانفیگ IDEها | ✅ تکمیل | `verify_phase.py --phase 12` |
 
+
+| ۱۲ | یکپارچه‌سازی نهایی E2E و پیکربندی IDEها (`Roo Code` & `Continue`) | ✅ تکمیل | `verify_phase.py --phase 12` |
+
+---
+
+## ۶. توسعه‌های پس از فاز ۱۲ (Post-Phase 12 Enhancements)
+
+* **پایگاه دانش جامع RAG (`docs_corpus/` + `DOCS_CATALOG.md`):**
+  * گسترش مخزن مستندات رسمی به **۲۸ دسته‌بندی**، **۴,۳۰۷ فایل Markdown** (`916,852` خط) و **۳۲,۶۶۵ چانک** ایندکس‌شده در Qdrant (`symphonic_docs`) با ایندکس افزایشی (Incremental):
+    * **Backend / Frontend:** PHP 8.4 + Laravel 12، Go، JavaScript/TypeScript + React 19 + Inertia v2 + Tailwind CSS.
+    * **Python / AI / Data:** Core Python، FastAPI، Pydantic v2، HTTPX، Polars، Pandas، PyTorch، NumPy، Plotly، Seaborn، Scikit-learn، SQLAlchemy 2.0، Data Stack (DuckDB/PyArrow/Qdrant/Redis/FalkorDB).
+    * **Databases:** MongoDB، PostgreSQL، MySQL/MariaDB، SQLite.
+    * **DevOps & Infra:** Docker & Docker Compose، Nginx، Apache HTTP Server، Linux & GNU Bash.
+  * راهنمای تک‌فایل **`DOCS_CATALOG.md`** برای آشنایی سریع ایجنت‌ها و توسعه‌دهندگان با ساختار کل مستندات بدون نیاز به اسکن هزاران فایل.
+* **لاگ‌گیری کامل به ازای هر پرامپت (`logs/` + `PromptTraceLogger`):**
+  * ثبت خودکار یک فایل Markdown اختصاصی در پوشه `logs/` (مانت‌شده به `/app/logs` در داکر) برای هر درخواست به `/v1/chat/completions`.
+  * ثبت ورودی خام کاربر، خروجی ترجمه دوزبانه، وضعیت و زمان اجرای تک‌تک مراحل پایپ‌لاین (S1 تا S9)، چانک‌های بازیابی‌شده از Qdrant (مسیر، استک و امتیاز)، پرامپت نهایی اسمبل‌شده، فکرهای مدل (`<think>` و `reasoning_content`) در حالت استریم و غیراستریم و خروجی نهایی (`test_prompt_trace_logger.py`).
