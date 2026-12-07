@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from src.adapters.telemetry.prompt_trace_logger import PromptTraceSession, drain_tool_calls
 from src.application.stream.ast_stream_guard import HybridAstStreamGuard
+from src.application.stream.tool_call_parser import extract_tool_names, parse_text_tool_calls
 from src.domain.entities.chat_message import ChatMessage
 from src.ports.outbound.llm_provider_port import ILLMProvider, LLMGenerationConfig
 from src.presentation.schemas.openai_DTOs import (
@@ -103,6 +104,9 @@ async def stream_openai_sse(
     raw_stream = llm_provider.stream_chat(messages, config=config)
     guarded_stream = stream_guard.intercept_stream(raw_stream) if stream_guard is not None else raw_stream
     collected: list[str] = []
+    allowed_tools = extract_tool_names(config.tools)
+    buffering_json = bool(allowed_tools)
+    json_buf: list[str] = []
     had_tool_calls = False
     err_msg: str | None = None
     t0 = time.perf_counter()
@@ -110,6 +114,15 @@ async def stream_openai_sse(
     try:
         async for token_delta in guarded_stream:
             collected.append(token_delta)
+            if buffering_json:
+                json_buf.append(token_delta)
+                joined = "".join(json_buf).lstrip()
+                if joined and not joined.startswith(("{", "`", "<tool_call>")):
+                    buffering_json = False
+                    chunk = ChatCompletionChunk(id=completion_id, created=created, model=model_id, choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(content="".join(json_buf)))])
+                    json_buf.clear()
+                    yield f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
+                continue
             chunk = ChatCompletionChunk(
                 id=completion_id,
                 created=created,
@@ -119,21 +132,20 @@ async def stream_openai_sse(
             yield f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
             if tc := drain_tool_calls():
                 had_tool_calls = True
-                tc_chunk = ChatCompletionChunk(
-                    id=completion_id,
-                    created=created,
-                    model=model_id,
-                    choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(tool_calls=tc))],
-                )
+                tc_chunk = ChatCompletionChunk(id=completion_id, created=created, model=model_id, choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(tool_calls=tc))])
                 yield f"data: {tc_chunk.model_dump_json(exclude_none=True)}\n\n"
+        if buffering_json and json_buf:
+            parsed, rem = parse_text_tool_calls("".join(json_buf), allowed_tools)
+            if parsed:
+                had_tool_calls = True
+                tc_chunk = ChatCompletionChunk(id=completion_id, created=created, model=model_id, choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(tool_calls=parsed))])
+                yield f"data: {tc_chunk.model_dump_json(exclude_none=True)}\n\n"
+            elif rem:
+                chunk = ChatCompletionChunk(id=completion_id, created=created, model=model_id, choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(content=rem))])
+                yield f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
         if tc := drain_tool_calls():
             had_tool_calls = True
-            tc_chunk = ChatCompletionChunk(
-                id=completion_id,
-                created=created,
-                model=model_id,
-                choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(tool_calls=tc))],
-            )
+            tc_chunk = ChatCompletionChunk(id=completion_id, created=created, model=model_id, choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(tool_calls=tc))])
             yield f"data: {tc_chunk.model_dump_json(exclude_none=True)}\n\n"
     except Exception as exc:
         err_msg = str(exc)

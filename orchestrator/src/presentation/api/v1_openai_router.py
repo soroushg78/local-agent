@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from src.adapters.telemetry.prompt_trace_logger import drain_tool_calls, snapshot_context
 from src.application.context.pipeline_context import PipelineContext
+from src.application.stream.tool_call_parser import extract_tool_names, parse_text_tool_calls
 from src.config.container import AppContainer
 from src.domain.entities.chat_message import ChatMessage, MessageRole
 from src.domain.exceptions.domain_exceptions import CircuitOpenError, TranspilationError
@@ -32,10 +33,7 @@ from src.presentation.schemas.openai_DTOs import (
 
 router = APIRouter(prefix="/v1", tags=["OpenAI Compatible API"])
 
-_PERSIAN_REPLY_DIRECTIVE = (
-    "\n\n[Language Instruction: Reason on this English specification, keep all code "
-    "and identifiers in English, and write your explanatory text in Persian.]"
-)
+_PERSIAN_REPLY_DIRECTIVE = "\n\n(Reply to the user in Persian.)"
 
 
 def _get_container(request: Request) -> AppContainer:
@@ -185,6 +183,8 @@ async def chat_completions(payload: ChatCompletionRequest, request: Request) -> 
         raise HTTPException(status_code=503, detail=f"LLM inference engine error: {exc}") from exc
 
     tc = drain_tool_calls()
+    if not tc and gen_config.tools:
+        tc, reply_text = parse_text_tool_calls(reply_text, extract_tool_names(gen_config.tools))
     response_body = ChatCompletionResponse(
         model=model_id,
         choices=[
