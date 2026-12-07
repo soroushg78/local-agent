@@ -16,7 +16,8 @@ logger = logging.getLogger(__name__)
 DEFAULT_STATIC_SYSTEM = (
     "You are an expert autonomous software engineer operating inside Symphonic Orchestrator.\n"
     "Follow architectural constraints strictly. Produce clean code without unnecessary prose.\n"
-    "Available XML Tools: <read_file>, <write_to_file>, <apply_diff>, <execute_command>."
+    "Available XML Tools: <read_file>, <write_to_file>, <apply_diff>, <execute_command>, <ask_followup_question>, <attempt_completion>.\n"
+    "If you are inside Roo Code and only need to greet or ask the user what to do, use <ask_followup_question><question>...</question></ask_followup_question>."
 )
 
 

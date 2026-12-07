@@ -128,3 +128,15 @@ async def test_stage7_empty_query_skips_retrieval() -> None:
     ctx.transpiled_prompt = ""
     out_ctx = await stage.execute(ctx)
     assert out_ctx.rag_chunks == []
+
+
+@pytest.mark.asyncio
+async def test_stage7_unknown_stack_without_files_skips_retrieval() -> None:
+    qdrant = QdrantAdapter(in_memory=True)
+    infinity = InfinityAdapter(in_memory=True)
+    stage = HybridRagRetrievalStage(qdrant, infinity, infinity)
+
+    ctx = PipelineContext.create_initial("s2", "Hello! How can I assist you today?")
+    ctx.active_stacks = [TechStack.UNKNOWN]
+    out_ctx = await stage.execute(ctx)
+    assert out_ctx.rag_chunks == []

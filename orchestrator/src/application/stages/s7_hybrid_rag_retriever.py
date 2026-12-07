@@ -47,12 +47,16 @@ class HybridRagRetrievalStage(IPipelineStage):
         if not query_text:
             return context
 
-        query_vector = await self._embedding_provider.embed_query(query_text)
         specific_stacks = [s for s in context.active_stacks if s != TechStack.UNKNOWN]
+        if not specific_stacks and not context.target_files:
+            context.rag_chunks = []
+            return context
+
+        query_vector = await self._embedding_provider.embed_query(query_text)
         candidates = await self._vector_store.hybrid_search(
             query_text=query_text,
             query_vector=query_vector,
-            stacks=specific_stacks or None,
+            stacks=specific_stacks,
             limit=self._candidate_limit,
         )
 
