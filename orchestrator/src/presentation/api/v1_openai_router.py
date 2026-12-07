@@ -44,25 +44,28 @@ def _to_ascii_header(value: str, limit: int = 200) -> str:
     return urllib.parse.quote(value[:limit], safe=" /-_.")
 
 
-async def _prepare_messages(
-    req: ChatCompletionRequest,
-    container: AppContainer,
-) -> tuple[list[ChatMessage], bool, str, str]:
-    domain_msgs = [ChatMessage(role=MessageRole(m.role), content=m.text_content(), name=m.name) for m in req.messages]
+async def _prepare_messages(req: ChatCompletionRequest, container: AppContainer) -> tuple[list[ChatMessage], bool, str, str]:
+    domain_msgs = [
+        ChatMessage(
+            role=MessageRole(m.role),
+            content=m.text_content(),
+            name=m.name,
+            openai_tool_calls=tuple(m.tool_calls or ()),
+            tool_call_id=m.tool_call_id,
+        )
+        for m in req.messages
+    ]
     last_user_idx = next((i for i in range(len(domain_msgs) - 1, -1, -1) if domain_msgs[i].role == MessageRole.USER), None)
     if last_user_idx is None:
         return domain_msgs, False, "", ""
-
     user_msg = domain_msgs[last_user_idx]
     raw_prompt = user_msg.content
-    if not user_msg.contains_persian():
+    if container.pipeline_stages or not user_msg.contains_persian():
         return domain_msgs, False, "", raw_prompt
-
     try:
         result = await container.prompt_transpiler.transpile(raw_prompt)
     except TranspilationError:
         return domain_msgs, False, "", raw_prompt
-
     if result.was_translated:
         domain_msgs[last_user_idx] = user_msg.with_content(f"{result.english_spec}{_PERSIAN_REPLY_DIRECTIVE}")
     return domain_msgs, result.was_translated, result.english_spec, raw_prompt
@@ -71,13 +74,7 @@ async def _prepare_messages(
 def _build_gen_config(req: ChatCompletionRequest, container: AppContainer) -> LLMGenerationConfig:
     stops = (req.stop,) if isinstance(req.stop, str) else tuple(req.stop or ())
     max_tokens = req.max_tokens or container.token_budget.output_reserve
-    return LLMGenerationConfig(
-        temperature=req.temperature,
-        max_tokens=max_tokens,
-        stop_sequences=stops,
-        tools=tuple(req.tools or ()),
-        tool_choice=req.tool_choice,
-    )
+    return LLMGenerationConfig(temperature=req.temperature, max_tokens=max_tokens, stop_sequences=stops, tools=tuple(req.tools or ()), tool_choice=req.tool_choice)
 
 
 @router.get("/models", response_model=ModelListResponse)
@@ -161,14 +158,7 @@ async def chat_completions(payload: ChatCompletionRequest, request: Request) -> 
 
     if payload.stream:
         return StreamingResponse(
-            stream_openai_sse(
-                llm_provider=container.llm_provider,
-                messages=domain_msgs,
-                config=gen_config,
-                model_id=model_id,
-                stream_guard=container.stream_guard,
-                trace=trace,
-            ),
+            stream_openai_sse(llm_provider=container.llm_provider, messages=domain_msgs, config=gen_config, model_id=model_id, stream_guard=container.stream_guard, trace=trace),
             media_type="text/event-stream",
             headers=headers,
         )
@@ -185,14 +175,10 @@ async def chat_completions(payload: ChatCompletionRequest, request: Request) -> 
     tc = drain_tool_calls()
     if not tc and gen_config.tools:
         tc, reply_text = parse_text_tool_calls(reply_text, extract_tool_names(gen_config.tools))
+    choice = ChatCompletionChoice(message=ChatCompletionChoiceMessage(content=reply_text, tool_calls=tc or None), finish_reason="tool_calls" if tc else "stop")
     response_body = ChatCompletionResponse(
         model=model_id,
-        choices=[
-            ChatCompletionChoice(
-                message=ChatCompletionChoiceMessage(content=reply_text, tool_calls=tc or None),
-                finish_reason="tool_calls" if tc else "stop",
-            )
-        ],
+        choices=[choice],
         usage=ChatCompletionUsage(prompt_tokens=prompt_tokens, completion_tokens=completion_tokens, total_tokens=prompt_tokens + completion_tokens),
     )
     return JSONResponse(content=response_body.model_dump(), headers=headers)

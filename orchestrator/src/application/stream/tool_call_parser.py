@@ -9,6 +9,10 @@ from typing import Any
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
 _TOOL_TAG_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL | re.IGNORECASE)
+_FUNC_TAG_RE = re.compile(
+    r"(?:<xml>\s*)?<function\s+name=[\"']([^\"']+)[\"']\s+arguments=([\"'])(.*?)\2\s*/?>\s*(?:</xml>)?",
+    re.DOTALL | re.IGNORECASE,
+)
 
 
 def extract_tool_names(tools: tuple[Any, ...]) -> set[str]:
@@ -52,6 +56,13 @@ def parse_text_tool_calls(
                 continue
             if isinstance(obj, dict) and isinstance(obj.get("name"), str) and obj["name"] in allowed_names:
                 parsed_calls.append(_build_call(len(parsed_calls), obj["name"], obj.get("arguments", {})))
+                spans.append((m.start(), m.end()))
+
+    if not parsed_calls:
+        for m in _FUNC_TAG_RE.finditer(text):
+            fname, fargs = m.group(1).strip(), m.group(3).strip()
+            if fname in allowed_names:
+                parsed_calls.append(_build_call(len(parsed_calls), fname, fargs or "{}"))
                 spans.append((m.start(), m.end()))
 
     if not parsed_calls:

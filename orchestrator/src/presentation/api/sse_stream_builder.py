@@ -114,7 +114,7 @@ async def stream_openai_sse(
     try:
         async for token_delta in guarded_stream:
             collected.append(token_delta)
-            if allowed_tools and not buffering_json and any(m in token_delta for m in ("{", "```", "<tool_call>")):
+            if allowed_tools and not buffering_json and any(m in token_delta for m in ("{", "```", "<tool_call>", "<xml", "<function")):
                 buffering_json = True
             if buffering_json:
                 json_buf.append(token_delta)

@@ -69,10 +69,17 @@ class LlamaCppAdapter:
         return payload
 
     @staticmethod
-    def _serialize_message(message: ChatMessage) -> dict[str, str]:
-        item: dict[str, str] = {"role": message.role.value, "content": message.content}
+    def _serialize_message(message: ChatMessage) -> dict[str, Any]:
+        item: dict[str, Any] = {"role": message.role.value}
+        if message.openai_tool_calls:
+            item["content"] = message.content or None
+            item["tool_calls"] = list(message.openai_tool_calls)
+        else:
+            item["content"] = message.content
         if message.name:
             item["name"] = message.name
+        if message.tool_call_id:
+            item["tool_call_id"] = message.tool_call_id
         return item
 
     async def complete(

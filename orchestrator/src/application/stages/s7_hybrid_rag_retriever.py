@@ -24,7 +24,7 @@ class HybridRagRetrievalStage(IPipelineStage):
         embedding_provider: IEmbeddingProvider,
         reranker_provider: IRerankerProvider,
         telemetry_sink: ITelemetrySink | None = None,
-        candidate_limit: int = 15,
+        candidate_limit: int = 25,
         top_k: int = 3,
         min_score: float = 0.75,
     ) -> None:

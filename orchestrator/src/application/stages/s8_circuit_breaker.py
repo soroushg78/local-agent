@@ -70,6 +70,19 @@ class CircuitBreakerGuardStage(IPipelineStage):
     def _extract_fingerprint(self, context: ContextT) -> ActionFingerprint | None:
         """Extracts ActionFingerprint from recent tool messages or XML tags."""
         for msg in reversed(context.messages):
+            if msg.openai_tool_calls:
+                tc0 = msg.openai_tool_calls[0]
+                raw_fn = tc0.get("function")
+                fn = raw_fn if isinstance(raw_fn, dict) else {}
+                tool_name = str(fn.get("name", "tool_call"))
+                raw_args = str(fn.get("arguments", ""))
+                target = context.target_files[0] if context.target_files else tool_name
+                return ActionFingerprint.from_action(
+                    tool_name=tool_name,
+                    target_file=target,
+                    raw_content=raw_args,
+                )
+
             if msg.tool_calls:
                 tc = msg.tool_calls[0]
                 tool_name = tc.tag_name

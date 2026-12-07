@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Sequence
 from typing import Any
@@ -16,7 +17,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_STATIC_SYSTEM = (
     "You are an expert autonomous software engineer operating inside Symphonic Orchestrator.\n"
     "Follow architectural constraints strictly. Produce clean code without unnecessary prose.\n"
-    "Always obey the active IDE tool-calling protocol (native JSON tool calls or XML if requested)."
+    "When # Tools are provided, respond using valid tool calls (e.g. ask_followup_question when asking or greeting, attempt_completion when finished) and avoid bare acknowledgement text."
 )
 
 
@@ -87,10 +88,12 @@ class KvAlignedPromptCompiler(IPipelineStage):
         b3 = self.render_block3(context)
         b4 = self.render_block4(context)
 
-        t1 = await self._tokenizer.count_tokens(b1)
-        t2 = await self._tokenizer.count_tokens(b2)
-        t3 = await self._tokenizer.count_tokens(b3)
-        t4 = await self._tokenizer.count_tokens(b4)
+        t1, t2, t3, t4 = await asyncio.gather(
+            self._tokenizer.count_tokens(b1),
+            self._tokenizer.count_tokens(b2),
+            self._tokenizer.count_tokens(b3),
+            self._tokenizer.count_tokens(b4),
+        )
 
         max_in = context.token_budget.max_input_tokens
         if t1 + t2 + t3 + t4 >= max_in and b3:

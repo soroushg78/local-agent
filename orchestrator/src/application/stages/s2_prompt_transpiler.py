@@ -2,15 +2,32 @@
 
 from __future__ import annotations
 
+import re
+
 from src.domain.entities.chat_message import ChatMessage, MessageRole
 from src.domain.exceptions.domain_exceptions import TranspilationError
 from src.ports.inbound.pipeline_stage_port import ContextT, IPipelineStage
 from src.ports.outbound.prompt_transpiler_port import IPromptTranspiler
 
-_PERSIAN_REPLY_DIRECTIVE = (
-    "\n\n[Language Instruction: Reason on this English specification, keep all code "
-    "and identifiers in English, and write your explanatory text in Persian.]"
+_PERSIAN_REPLY_DIRECTIVE = "\n\n(Reply in Persian; keep code and identifiers in English.)"
+_USER_MSG_RE = re.compile(r"<user_message>(.*?)</user_message>", re.DOTALL | re.IGNORECASE)
+_ENV_DETAILS_RE = re.compile(r"\s*<environment_details>.*?</environment_details>\s*", re.DOTALL | re.IGNORECASE)
+_TECH_KEYWORDS_RE = re.compile(
+    r"(?:کد|فایل|ارور|خطا|باگ|تست|متد|کلاس|سرویس|دیتابیس|داکر|کنترلر|"
+    r"code|file|error|bug|fix|test|api|sql|docker|nginx|laravel|react|python|go)",
+    re.IGNORECASE,
 )
+
+
+def _split_user_and_env(raw_prompt: str) -> tuple[str, str]:
+    """Extracts core user text separately from IDE <environment_details>."""
+    env_matches = _ENV_DETAILS_RE.findall(raw_prompt)
+    env_block = "\n".join(e.strip() for e in env_matches if e.strip())
+    msg_match = _USER_MSG_RE.search(raw_prompt)
+    if msg_match:
+        return msg_match.group(1).strip(), env_block
+    stripped = _ENV_DETAILS_RE.sub("", raw_prompt).strip()
+    return stripped, env_block
 
 
 class BilingualPromptTranspilerStage(IPipelineStage):
@@ -24,34 +41,35 @@ class BilingualPromptTranspilerStage(IPipelineStage):
         return "Stage 2: BilingualPromptTranspiler"
 
     async def execute(self, context: ContextT) -> ContextT:
-        """Executes Stage 2 transpilation on the pipeline context."""
-        raw_prompt = context.raw_user_prompt.strip()
-        if not raw_prompt:
+        """Executes Stage 2 transpilation on core user text while preserving IDE env details."""
+        core_text, env_block = _split_user_and_env(context.raw_user_prompt)
+        if not core_text:
             context.transpiled_prompt = context.raw_user_prompt
             setattr(context, "was_transpiled", False)
             return context
 
-        probe = ChatMessage(role=MessageRole.USER, content=raw_prompt)
-        if not probe.contains_persian():
-            # Direct pass-through for English/non-Persian prompts
-            context.transpiled_prompt = context.raw_user_prompt
+        probe = ChatMessage(role=MessageRole.USER, content=core_text)
+        is_short_chat = len(core_text) < 20 and not _TECH_KEYWORDS_RE.search(core_text)
+        if not probe.contains_persian() or is_short_chat:
+            context.transpiled_prompt = core_text
             setattr(context, "was_transpiled", False)
             return context
 
         try:
-            result = await self._transpiler.transpile(context.raw_user_prompt)
+            result = await self._transpiler.transpile(core_text)
             context.transpiled_prompt = result.english_spec
             setattr(context, "was_transpiled", result.was_translated)
 
             if result.was_translated:
                 for idx in range(len(context.messages) - 1, -1, -1):
                     if context.messages[idx].role == MessageRole.USER:
-                        updated_content = f"{result.english_spec}{_PERSIAN_REPLY_DIRECTIVE}"
-                        context.messages[idx] = context.messages[idx].with_content(updated_content)
+                        _, msg_env = _split_user_and_env(context.messages[idx].content)
+                        env_suffix = f"\n{msg_env}" if msg_env else (f"\n{env_block}" if env_block else "")
+                        updated = f"{result.english_spec}{_PERSIAN_REPLY_DIRECTIVE}{env_suffix}"
+                        context.messages[idx] = context.messages[idx].with_content(updated)
                         break
         except (TranspilationError, Exception):
-            # Graceful fallback to raw prompt on transpilation error
-            context.transpiled_prompt = context.raw_user_prompt
+            context.transpiled_prompt = core_text
             setattr(context, "was_transpiled", False)
 
         return context

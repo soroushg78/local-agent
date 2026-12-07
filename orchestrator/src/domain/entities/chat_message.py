@@ -54,6 +54,8 @@ class ChatMessage:
     content: str
     name: str | None = None
     tool_calls: tuple[XmlToolCall, ...] = ()
+    openai_tool_calls: tuple[dict[str, object], ...] = ()
+    tool_call_id: str | None = None
 
     def contains_persian(self) -> bool:
         """Returns True if message content contains Persian/Arabic Unicode characters."""
@@ -83,6 +85,8 @@ class ChatMessage:
             content=new_content,
             name=self.name,
             tool_calls=self.tool_calls,
+            openai_tool_calls=self.openai_tool_calls,
+            tool_call_id=self.tool_call_id,
         )
 
     def with_extracted_tools(self) -> ChatMessage:
@@ -92,4 +96,6 @@ class ChatMessage:
             content=self.content,
             name=self.name,
             tool_calls=self.extract_xml_tool_calls(),
+            openai_tool_calls=self.openai_tool_calls,
+            tool_call_id=self.tool_call_id,
         )

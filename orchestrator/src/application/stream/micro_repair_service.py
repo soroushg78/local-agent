@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import logging
 import re
 
 from src.domain.entities.chat_message import ChatMessage, MessageRole
+from src.domain.entities.code_contract import FileContract
 from src.ports.outbound.code_parser_port import ICodeParser, SyntaxCheckResult
 from src.ports.outbound.llm_provider_port import ILLMProvider, LLMGenerationConfig
 from src.ports.outbound.telemetry_port import ITelemetrySink, TelemetryEvent
@@ -34,12 +36,17 @@ class MicroRepairService:
         broken_code: str,
         language: str,
         syntax_error: SyntaxCheckResult | None = None,
+        dependency_contracts: Sequence[FileContract] = (),
     ) -> tuple[str, bool]:
         """Requests single-turn syntax correction and returns (repaired_code, is_valid)."""
         err_msg = syntax_error.error_message if syntax_error else "Syntax error"
+        contracts_ctx = ""
+        if dependency_contracts:
+            rendered = "\n\n".join(c.render_black_box() for c in dependency_contracts)
+            contracts_ctx = f"\nDependency Contracts:\n{rendered}\n"
         prompt = (
             f"Fix the syntax error in this {language} file '{file_path}'.\n"
-            f"Error details: {err_msg}\n\n"
+            f"Error details: {err_msg}\n{contracts_ctx}\n"
             f"Code:\n{broken_code}\n\n"
             f"Return ONLY the corrected raw code. No markdown fences, no explanations."
         )
