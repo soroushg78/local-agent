@@ -31,6 +31,7 @@ class PipelineContext:
     token_budget: TokenBudget = field(default_factory=TokenBudget.default_12k)
     temperature: float = 0.2
     repeat_penalty: float = 1.05
+    tools_tokens: int = 0
     history_sanitized: bool = False
     was_transpiled: bool = False
 

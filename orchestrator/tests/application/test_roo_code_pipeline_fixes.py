@@ -7,8 +7,10 @@ import pytest
 from src.application.context.pipeline_context import PipelineContext
 from src.application.stages.s1_history_sanitizer import IdeHistorySanitizerStage
 from src.application.stages.s2_prompt_transpiler import BilingualPromptTranspilerStage
+from src.application.stages.s9_prompt_compiler import KvAlignedPromptCompiler
 from src.application.stream.tool_call_parser import parse_text_tool_calls
 from src.domain.entities.chat_message import ChatMessage, MessageRole
+from src.domain.value_objects.token_budget import TokenBudget
 from src.ports.outbound.prompt_transpiler_port import TranspiledPrompt
 
 
@@ -76,3 +78,41 @@ def test_tool_call_parser_extracts_prose_json_and_xml_function() -> None:
     assert len(calls2) == 1
     assert calls2[0]["function"]["name"] == "ask_followup_question"
     assert rem2 == ""
+
+
+class _WordTokenizer:
+    async def count_tokens(self, text: str) -> int:
+        return len(text.split())
+
+    async def count_messages_tokens(self, messages):  # type: ignore[no-untyped-def]
+        return sum(len(m.content.split()) + 4 for m in messages)
+
+
+@pytest.mark.asyncio
+async def test_s9_prunes_history_accounting_for_tools_tokens() -> None:
+    compiler = KvAlignedPromptCompiler(_WordTokenizer())
+    old_user = ChatMessage(role=MessageRole.USER, content=" ".join(["old"] * 40))
+    old_asst = ChatMessage(role=MessageRole.ASSISTANT, content=" ".join(["reply"] * 40))
+    old_tool = ChatMessage(role=MessageRole.TOOL, content=" ".join(["tool"] * 40))
+    new_user = ChatMessage(role=MessageRole.USER, content="Inspect User.php")
+
+    budget = TokenBudget(
+        total_context=300,
+        output_reserve=50,
+        block1_system_cap=80,
+        block2_contracts_cap=40,
+        block3_rag_cap=40,
+        block4_episodic_cap=30,
+        block5_history_cap=60,
+    )
+    ctx = PipelineContext.create_initial(
+        "tok-1",
+        "Inspect User.php",
+        messages=[old_user, old_asst, old_tool, new_user],
+        token_budget=budget,
+    )
+    ctx.tools_tokens = 120
+
+    out = await compiler.execute(ctx)
+    assert out.messages[-1].content == "Inspect User.php"
+    assert len(out.messages) < 5

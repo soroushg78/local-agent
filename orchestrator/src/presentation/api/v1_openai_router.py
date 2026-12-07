@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 import urllib.parse
 import uuid
@@ -110,6 +111,8 @@ async def chat_completions(payload: ChatCompletionRequest, request: Request) -> 
             token_budget=container.token_budget,
             temperature=payload.temperature if payload.temperature is not None else 0.2,
         )
+        if payload.tools:
+            ctx.tools_tokens = await container.tokenizer.count_tokens(json.dumps(payload.tools))
         try:
             for stage in container.pipeline_stages:
                 before = snapshot_context(ctx)

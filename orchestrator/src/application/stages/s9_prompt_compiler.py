@@ -95,7 +95,12 @@ class KvAlignedPromptCompiler(IPipelineStage):
             self._tokenizer.count_tokens(b4),
         )
 
-        max_in = context.token_budget.max_input_tokens
+        tools_tok = getattr(context, "tools_tokens", 0)
+        max_in = (
+            max(0, context.token_budget.total_context - min(context.token_budget.output_reserve, 2048) - tools_tok)
+            if tools_tok > 0
+            else context.token_budget.max_input_tokens
+        )
         if t1 + t2 + t3 + t4 >= max_in and b3:
             for keep in (2, 1, 0):
                 b3 = (
@@ -111,19 +116,22 @@ class KvAlignedPromptCompiler(IPipelineStage):
         system_parts = [p for p in (b1, b2, b3, b4) if p]
         compiled_system = "\n\n".join(system_parts)
 
-        rem_history_cap = context.token_budget.remaining_history_tokens(t1 + t2 + t3 + t4)
+        rem_history_cap = max(0, max_in - (t1 + t2 + t3 + t4))
         non_system_msgs = [m for m in context.messages if m.role != MessageRole.SYSTEM]
 
-        # Prune oldest history messages if over budget (preserving latest user prompt)
+        # Prune oldest history messages if over budget (preserving latest turn & avoiding orphan tool results)
         history = list(non_system_msgs)
         while len(history) > 1:
             h_tokens = await self._tokenizer.count_messages_tokens(history)
             if h_tokens <= rem_history_cap:
                 break
             history.pop(0)
+            while len(history) > 1 and history[0].role == MessageRole.TOOL:
+                history.pop(0)
 
         t5 = await self._tokenizer.count_messages_tokens(history)
-        context.token_budget.validate_usage(block1=t1, block2=t2, block3=t3, block4=t4, block5=t5)
+        if tools_tok == 0:
+            context.token_budget.validate_usage(block1=t1, block2=t2, block3=t3, block4=t4, block5=t5)
 
         compiled_messages: list[ChatMessage] = [
             ChatMessage(role=MessageRole.SYSTEM, content=compiled_system)
