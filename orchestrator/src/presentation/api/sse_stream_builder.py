@@ -105,7 +105,7 @@ async def stream_openai_sse(
     guarded_stream = stream_guard.intercept_stream(raw_stream) if stream_guard is not None else raw_stream
     collected: list[str] = []
     allowed_tools = extract_tool_names(config.tools)
-    buffering_json = bool(allowed_tools)
+    buffering_json = False
     json_buf: list[str] = []
     had_tool_calls = False
     err_msg: str | None = None
@@ -114,14 +114,10 @@ async def stream_openai_sse(
     try:
         async for token_delta in guarded_stream:
             collected.append(token_delta)
+            if allowed_tools and not buffering_json and any(m in token_delta for m in ("{", "```", "<tool_call>")):
+                buffering_json = True
             if buffering_json:
                 json_buf.append(token_delta)
-                joined = "".join(json_buf).lstrip()
-                if joined and not joined.startswith(("{", "`", "<tool_call>")):
-                    buffering_json = False
-                    chunk = ChatCompletionChunk(id=completion_id, created=created, model=model_id, choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(content="".join(json_buf)))])
-                    json_buf.clear()
-                    yield f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
                 continue
             chunk = ChatCompletionChunk(
                 id=completion_id,
@@ -136,13 +132,13 @@ async def stream_openai_sse(
                 yield f"data: {tc_chunk.model_dump_json(exclude_none=True)}\n\n"
         if buffering_json and json_buf:
             parsed, rem = parse_text_tool_calls("".join(json_buf), allowed_tools)
+            if rem:
+                chunk = ChatCompletionChunk(id=completion_id, created=created, model=model_id, choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(content=rem))])
+                yield f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
             if parsed:
                 had_tool_calls = True
                 tc_chunk = ChatCompletionChunk(id=completion_id, created=created, model=model_id, choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(tool_calls=parsed))])
                 yield f"data: {tc_chunk.model_dump_json(exclude_none=True)}\n\n"
-            elif rem:
-                chunk = ChatCompletionChunk(id=completion_id, created=created, model=model_id, choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(content=rem))])
-                yield f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
         if tc := drain_tool_calls():
             had_tool_calls = True
             tc_chunk = ChatCompletionChunk(id=completion_id, created=created, model=model_id, choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(tool_calls=tc))])

@@ -22,46 +22,60 @@ def extract_tool_names(tools: tuple[Any, ...]) -> set[str]:
     return names
 
 
+def _build_call(index: int, name: str, args: object) -> dict[str, Any]:
+    args_str = args if isinstance(args, str) else json.dumps(args, ensure_ascii=False)
+    return {
+        "index": index,
+        "id": f"call_{uuid.uuid4().hex[:16]}",
+        "type": "function",
+        "function": {"name": name, "arguments": args_str},
+    }
+
+
 def parse_text_tool_calls(
     text: str,
     allowed_names: set[str],
 ) -> tuple[list[dict[str, Any]], str]:
-    """Parses JSON tool call objects from model text if name matches allowed_names.
-
-    Returns (tool_calls, remaining_text).
-    """
+    """Extracts JSON tool call objects from text (even after prose) if name in allowed_names."""
     if not text or not allowed_names:
         return [], text
 
-    stripped = text.strip()
-    candidates: list[str] = []
-    for regex in (_TOOL_TAG_RE, _FENCE_RE):
-        candidates.extend(m.group(1) for m in regex.finditer(stripped))
-    if not candidates and stripped.startswith("{") and stripped.endswith("}"):
-        candidates.append(stripped)
-
+    decoder = json.JSONDecoder()
     parsed_calls: list[dict[str, Any]] = []
-    for raw_json in candidates:
-        try:
-            obj = json.loads(raw_json)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(obj, dict):
-            continue
-        name = obj.get("name")
-        args = obj.get("arguments", {})
-        if not isinstance(name, str) or name not in allowed_names:
-            continue
-        args_str = args if isinstance(args, str) else json.dumps(args, ensure_ascii=False)
-        parsed_calls.append(
-            {
-                "index": len(parsed_calls),
-                "id": f"call_{uuid.uuid4().hex[:16]}",
-                "type": "function",
-                "function": {"name": name, "arguments": args_str},
-            }
-        )
+    spans: list[tuple[int, int]] = []
+
+    for regex in (_TOOL_TAG_RE, _FENCE_RE):
+        for m in regex.finditer(text):
+            try:
+                obj = json.loads(m.group(1))
+            except json.JSONDecodeError:
+                continue
+            if isinstance(obj, dict) and isinstance(obj.get("name"), str) and obj["name"] in allowed_names:
+                parsed_calls.append(_build_call(len(parsed_calls), obj["name"], obj.get("arguments", {})))
+                spans.append((m.start(), m.end()))
+
+    if not parsed_calls:
+        idx = 0
+        while (pos := text.find("{", idx)) != -1:
+            try:
+                obj, end_pos = decoder.raw_decode(text, pos)
+            except json.JSONDecodeError:
+                idx = pos + 1
+                continue
+            if isinstance(obj, dict) and isinstance(obj.get("name"), str) and obj["name"] in allowed_names:
+                parsed_calls.append(_build_call(len(parsed_calls), obj["name"], obj.get("arguments", {})))
+                spans.append((pos, end_pos))
+                idx = end_pos
+            else:
+                idx = pos + 1
 
     if not parsed_calls:
         return [], text
-    return parsed_calls, ""
+
+    rem_parts: list[str] = []
+    cursor = 0
+    for s, e in sorted(spans):
+        rem_parts.append(text[cursor:s])
+        cursor = e
+    rem_parts.append(text[cursor:])
+    return parsed_calls, "".join(rem_parts).strip()
