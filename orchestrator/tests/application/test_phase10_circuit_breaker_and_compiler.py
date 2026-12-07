@@ -124,3 +124,20 @@ async def test_prompt_compiler_full_compilation_and_telemetry() -> None:
     assert event.payload["block1_tokens"] > 0
     assert isinstance(event.payload["block2_tokens"], int)
     assert event.payload["block2_tokens"] > 0
+
+
+@pytest.mark.asyncio
+async def test_prompt_compiler_preserves_incoming_ide_system_tools() -> None:
+    tokenizer = MockTokenizer()
+    compiler = KvAlignedPromptCompiler(tokenizer)
+    ide_sys = ChatMessage(
+        role=MessageRole.SYSTEM,
+        content="Roo Code Tools: <attempt_completion>, <ask_followup_question>, <read_file>",
+    )
+    user_msg = ChatMessage(role=MessageRole.USER, content="Hello")
+    ctx = PipelineContext.create_initial("ide_sess", "Hello", messages=[ide_sys, user_msg])
+
+    out = await compiler.execute(ctx)
+    assert out.messages[0].role == MessageRole.SYSTEM
+    assert "Roo Code Tools: <attempt_completion>" in out.messages[0].content
+    assert "[SYMPHONIC ORCHESTRATOR RULES]" in out.messages[0].content

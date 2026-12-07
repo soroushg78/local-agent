@@ -39,7 +39,17 @@ class KvAlignedPromptCompiler(IPipelineStage):
         return "Stage 9: PromptCompiler"
 
     def render_block1(self, context: ContextT) -> str:
-        """Renders Block 1: Completely static system rules and tool schemas."""
+        """Renders Block 1: Preserves IDE system rules/tool schemas plus static orchestrator rules."""
+        incoming_system = "\n\n".join(
+            m.content.strip()
+            for m in context.messages
+            if m.role == MessageRole.SYSTEM and m.content.strip()
+        )
+        if incoming_system:
+            return (
+                f"[SYSTEM RULES & TOOL CONTRACTS]\n{incoming_system}\n\n"
+                f"[SYMPHONIC ORCHESTRATOR RULES]\n{self._static_system_prompt}"
+            )
         return f"[SYSTEM RULES & TOOL CONTRACTS]\n{self._static_system_prompt}"
 
     def render_block2(self, context: ContextT) -> str:
@@ -81,6 +91,19 @@ class KvAlignedPromptCompiler(IPipelineStage):
         t2 = await self._tokenizer.count_tokens(b2)
         t3 = await self._tokenizer.count_tokens(b3)
         t4 = await self._tokenizer.count_tokens(b4)
+
+        max_in = context.token_budget.max_input_tokens
+        if t1 + t2 + t3 + t4 >= max_in and b3:
+            for keep in (2, 1, 0):
+                b3 = (
+                    f"[TECHNICAL DOCUMENTATION]\n"
+                    + "\n\n".join(c.render_prompt_block() for c in context.rag_chunks[:keep])
+                    if keep > 0 and context.rag_chunks
+                    else ""
+                )
+                t3 = await self._tokenizer.count_tokens(b3) if b3 else 0
+                if t1 + t2 + t3 + t4 < max_in:
+                    break
 
         system_parts = [p for p in (b1, b2, b3, b4) if p]
         compiled_system = "\n\n".join(system_parts)

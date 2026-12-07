@@ -157,7 +157,7 @@ symphonic-agent-orchestrator/
         │   │   ├── s6_read_interceptor.py  # جایگزینی خروجی read_file فایل‌های وابسته با Contract Stub
         │   │   ├── s7_hybrid_rag_retriever.py # دریافت ۱۵ قطعه از وکتور و انتخاب ۳ قطعه با Reranker
         │   │   ├── s8_circuit_breaker.py   # بررسی تکرار اکشن/خطا و تنظیم پویا Temperature
-        │   │   └── s9_prompt_compiler.py   # چیدمان نهایی پرامپت بر اساس کش VRAM و توکن دقیق
+        │   │   └── s9_prompt_compiler.py   # چیدمان نهایی پرامپت (حفظ System/Tools محیط IDE + کش VRAM و بودجه توکن)
         │   ├── stream/
         │   │   ├── xml_tag_detector.py     # ماشین وضعیت تشخیص تگ‌های <thinking> و <write_to_file>
         │   │   ├── ast_stream_guard.py     # بافر کردن بلوک کد، تست سینتکس و فلاش به IDE
