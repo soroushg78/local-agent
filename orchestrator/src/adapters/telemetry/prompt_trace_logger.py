@@ -17,12 +17,31 @@ from src.ports.outbound.llm_provider_port import LLMGenerationConfig
 
 _THINK_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL | re.IGNORECASE)
 _REASONING_BUF: ContextVar[list[str] | None] = ContextVar("_symphonic_reasoning_buf", default=None)
+_TOOL_CALLS_BUF: ContextVar[list[dict[str, object]] | None] = ContextVar("_symphonic_tool_calls_buf", default=None)
 
 
 def init_reasoning_buffer() -> tuple[list[str], Token[list[str] | None]]:
-    """Activates a per-task reasoning buffer for capturing model thinking tokens."""
+    """Activates per-task reasoning and tool_calls buffers for capturing model output."""
     buf: list[str] = []
+    _TOOL_CALLS_BUF.set([])
     return buf, _REASONING_BUF.set(buf)
+
+
+def append_tool_calls(tool_calls: Sequence[dict[str, object]]) -> None:
+    """Appends native OpenAI tool_call deltas/objects emitted by llama-server."""
+    buf = _TOOL_CALLS_BUF.get()
+    if buf is not None and tool_calls:
+        buf.extend(tool_calls)
+
+
+def drain_tool_calls() -> list[dict[str, object]]:
+    """Returns and clears any buffered native OpenAI tool_calls."""
+    buf = _TOOL_CALLS_BUF.get()
+    if not buf:
+        return []
+    items = list(buf)
+    buf.clear()
+    return items
 
 
 def append_reasoning(text: str) -> None:

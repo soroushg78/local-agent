@@ -9,7 +9,7 @@ import uuid
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from src.adapters.telemetry.prompt_trace_logger import snapshot_context
+from src.adapters.telemetry.prompt_trace_logger import drain_tool_calls, snapshot_context
 from src.application.context.pipeline_context import PipelineContext
 from src.config.container import AppContainer
 from src.domain.entities.chat_message import ChatMessage, MessageRole
@@ -73,7 +73,13 @@ async def _prepare_messages(
 def _build_gen_config(req: ChatCompletionRequest, container: AppContainer) -> LLMGenerationConfig:
     stops = (req.stop,) if isinstance(req.stop, str) else tuple(req.stop or ())
     max_tokens = req.max_tokens or container.token_budget.output_reserve
-    return LLMGenerationConfig(temperature=req.temperature, max_tokens=max_tokens, stop_sequences=stops)
+    return LLMGenerationConfig(
+        temperature=req.temperature,
+        max_tokens=max_tokens,
+        stop_sequences=stops,
+        tools=tuple(req.tools or ()),
+        tool_choice=req.tool_choice,
+    )
 
 
 @router.get("/models", response_model=ModelListResponse)
@@ -122,6 +128,8 @@ async def chat_completions(payload: ChatCompletionRequest, request: Request) -> 
                 temperature=ctx.temperature,
                 max_tokens=gen_config.max_tokens,
                 stop_sequences=gen_config.stop_sequences,
+                tools=gen_config.tools,
+                tool_choice=gen_config.tool_choice,
             )
         except CircuitOpenError as exc:
             trace.record_circuit_breaker(str(exc))
@@ -176,9 +184,15 @@ async def chat_completions(payload: ChatCompletionRequest, request: Request) -> 
         trace.finalize("", llm_duration_ms=(time.perf_counter() - t_llm) * 1000.0, error=f"LLM inference engine error: {exc}")
         raise HTTPException(status_code=503, detail=f"LLM inference engine error: {exc}") from exc
 
+    tc = drain_tool_calls()
     response_body = ChatCompletionResponse(
         model=model_id,
-        choices=[ChatCompletionChoice(message=ChatCompletionChoiceMessage(content=reply_text))],
+        choices=[
+            ChatCompletionChoice(
+                message=ChatCompletionChoiceMessage(content=reply_text, tool_calls=tc or None),
+                finish_reason="tool_calls" if tc else "stop",
+            )
+        ],
         usage=ChatCompletionUsage(prompt_tokens=prompt_tokens, completion_tokens=completion_tokens, total_tokens=prompt_tokens + completion_tokens),
     )
     return JSONResponse(content=response_body.model_dump(), headers=headers)

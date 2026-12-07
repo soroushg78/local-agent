@@ -18,6 +18,8 @@ class LLMGenerationConfig:
     repeat_penalty: float = 1.05
     stop_sequences: tuple[str, ...] = ()
     json_schema: Mapping[str, object] | None = None
+    tools: tuple[Mapping[str, object], ...] = ()
+    tool_choice: object | None = None
 
     def __post_init__(self) -> None:
         if not 0.0 <= self.temperature <= 2.0:

@@ -8,7 +8,7 @@ import uuid
 
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from src.adapters.telemetry.prompt_trace_logger import PromptTraceSession
+from src.adapters.telemetry.prompt_trace_logger import PromptTraceSession, drain_tool_calls
 from src.application.stream.ast_stream_guard import HybridAstStreamGuard
 from src.domain.entities.chat_message import ChatMessage
 from src.ports.outbound.llm_provider_port import ILLMProvider, LLMGenerationConfig
@@ -103,6 +103,7 @@ async def stream_openai_sse(
     raw_stream = llm_provider.stream_chat(messages, config=config)
     guarded_stream = stream_guard.intercept_stream(raw_stream) if stream_guard is not None else raw_stream
     collected: list[str] = []
+    had_tool_calls = False
     err_msg: str | None = None
     t0 = time.perf_counter()
 
@@ -116,6 +117,24 @@ async def stream_openai_sse(
                 choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(content=token_delta))],
             )
             yield f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
+            if tc := drain_tool_calls():
+                had_tool_calls = True
+                tc_chunk = ChatCompletionChunk(
+                    id=completion_id,
+                    created=created,
+                    model=model_id,
+                    choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(tool_calls=tc))],
+                )
+                yield f"data: {tc_chunk.model_dump_json(exclude_none=True)}\n\n"
+        if tc := drain_tool_calls():
+            had_tool_calls = True
+            tc_chunk = ChatCompletionChunk(
+                id=completion_id,
+                created=created,
+                model=model_id,
+                choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(tool_calls=tc))],
+            )
+            yield f"data: {tc_chunk.model_dump_json(exclude_none=True)}\n\n"
     except Exception as exc:
         err_msg = str(exc)
         err_chunk = ChatCompletionChunk(
@@ -137,7 +156,7 @@ async def stream_openai_sse(
         id=completion_id,
         created=created,
         model=model_id,
-        choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(), finish_reason="stop")],
+        choices=[ChatCompletionChunkChoice(delta=ChatCompletionChunkDelta(), finish_reason="tool_calls" if had_tool_calls else "stop")],
     )
     yield f"data: {end_chunk.model_dump_json(exclude_none=True)}\n\n"
     yield "data: [DONE]\n\n"

@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from src.adapters.telemetry.prompt_trace_logger import append_reasoning
+from src.adapters.telemetry.prompt_trace_logger import append_reasoning, append_tool_calls
 from src.domain.entities.chat_message import ChatMessage
 from src.ports.outbound.llm_provider_port import LLMGenerationConfig
 
@@ -57,6 +57,10 @@ class LlamaCppAdapter:
         }
         if cfg.stop_sequences:
             payload["stop"] = list(cfg.stop_sequences)
+        if cfg.tools:
+            payload["tools"] = [dict(t) for t in cfg.tools]
+        if cfg.tool_choice is not None:
+            payload["tool_choice"] = cfg.tool_choice
         if cfg.json_schema is not None:
             payload["response_format"] = {
                 "type": "json_schema",
@@ -88,7 +92,10 @@ class LlamaCppAdapter:
         reasoning = msg.get("reasoning_content")
         if reasoning:
             append_reasoning(str(reasoning))
-        content = msg.get("content", "")
+        tool_calls = msg.get("tool_calls")
+        if isinstance(tool_calls, list) and tool_calls:
+            append_tool_calls(tool_calls)
+        content = msg.get("content", "") or ""
         return str(content)
 
     async def stream_chat(
@@ -124,6 +131,9 @@ class LlamaCppAdapter:
         reasoning = delta.get("reasoning_content")
         if reasoning:
             append_reasoning(str(reasoning))
+        tool_calls = delta.get("tool_calls")
+        if isinstance(tool_calls, list) and tool_calls:
+            append_tool_calls(tool_calls)
         delta_content = delta.get("content")
         return str(delta_content) if delta_content else ""
 
