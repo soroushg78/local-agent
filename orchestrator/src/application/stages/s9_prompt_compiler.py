@@ -7,6 +7,7 @@ import logging
 from collections.abc import Sequence
 from typing import Any
 
+from src.application.stages.s2_prompt_transpiler import _PERSIAN_REPLY_DIRECTIVE
 from src.domain.entities.chat_message import ChatMessage, MessageRole
 from src.ports.inbound.pipeline_stage_port import ContextT, IPipelineStage
 from src.ports.outbound.telemetry_port import ITelemetrySink, TelemetryEvent
@@ -42,6 +43,8 @@ class KvAlignedPromptCompiler(IPipelineStage):
 
     def render_block1(self, context: ContextT) -> str:
         """Renders Block 1: Preserves IDE system rules/tool schemas plus static orchestrator rules."""
+        lang_rule = "\nRespond to the user in Persian while keeping all code and identifiers in English." if getattr(context, "was_transpiled", False) else ""
+        rules = f"{self._static_system_prompt}{lang_rule}"
         incoming_system = "\n\n".join(
             m.content.strip()
             for m in context.messages
@@ -50,9 +53,9 @@ class KvAlignedPromptCompiler(IPipelineStage):
         if incoming_system:
             return (
                 f"[SYSTEM RULES & TOOL CONTRACTS]\n{incoming_system}\n\n"
-                f"[SYMPHONIC ORCHESTRATOR RULES]\n{self._static_system_prompt}"
+                f"[SYMPHONIC ORCHESTRATOR RULES]\n{rules}"
             )
-        return f"[SYSTEM RULES & TOOL CONTRACTS]\n{self._static_system_prompt}"
+        return f"[SYSTEM RULES & TOOL CONTRACTS]\n{rules}"
 
     def render_block2(self, context: ContextT) -> str:
         """Renders Block 2: Semi-static black-box API contracts sorted deterministically."""
@@ -131,6 +134,8 @@ class KvAlignedPromptCompiler(IPipelineStage):
                     continue
             if not is_last and m.role == MessageRole.USER and "[ERROR] You did not use a tool" in m.content:
                 continue
+            if _PERSIAN_REPLY_DIRECTIVE in m.content:
+                m = m.with_content(m.content.replace(_PERSIAN_REPLY_DIRECTIVE, ""))
             history.append(m)
         merged_history: list[ChatMessage] = []
         for m in history:
