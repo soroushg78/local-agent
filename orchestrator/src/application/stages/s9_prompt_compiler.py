@@ -132,10 +132,17 @@ class KvAlignedPromptCompiler(IPipelineStage):
             if not is_last and m.role == MessageRole.USER and "[ERROR] You did not use a tool" in m.content:
                 continue
             history.append(m)
+        merged_history: list[ChatMessage] = []
+        for m in history:
+            if merged_history and merged_history[-1].role == MessageRole.USER and m.role == MessageRole.USER:
+                merged_history[-1] = merged_history[-1].with_content(f"{merged_history[-1].content}\n\n{m.content}")
+            else:
+                merged_history.append(m)
+        history = merged_history
         if is_retry_turn and history:
             history[-1] = history[-1].with_content(
                 history[-1].content
-                + "\n\n[CRITICAL: Invoke a tool from # Tools right now (e.g. list_files, read_file, or attempt_completion). Do NOT output plain text.]"
+                + '\n\n[CRITICAL: Output ONLY a JSON tool call like {"name": "<tool>", "arguments": {...}}. NEVER output <tool_response> or plain text.]'
             )
         ask_count = 0
         for m in history:
