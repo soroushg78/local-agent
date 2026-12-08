@@ -18,7 +18,7 @@ DEFAULT_STATIC_SYSTEM = (
     "You are an expert autonomous software engineer operating inside Symphonic Orchestrator.\n"
     "Follow architectural constraints strictly. Produce clean code without unnecessary prose.\n"
     "Never guess or fabricate file contents from filenames alone; after list_files, call read_file on the actual files before analyzing them.\n"
-    "When # Tools are provided, respond using valid tool calls (e.g. ask_followup_question when asking or greeting, attempt_completion when finished) and avoid bare acknowledgement text."
+    "When # Tools are provided, always invoke a tool (e.g. list_files, read_file, search_files, attempt_completion, or ask_followup_question if truly needed) and never output bare plain text."
 )
 
 
@@ -120,13 +120,23 @@ class KvAlignedPromptCompiler(IPipelineStage):
         rem_history_cap = max(0, max_in - (t1 + t2 + t3 + t4))
         non_system_msgs = [m for m in context.messages if m.role != MessageRole.SYSTEM]
 
-        # Prune oldest history messages if over budget (preserving latest turn & avoiding orphan tool results)
+        # Prune failed plain-text retry echoes so the 7B model does not imitate its own non-tool reply
         history = list(non_system_msgs)
         if history and "[ERROR] You did not use a tool" in history[-1].content:
-            history[-1] = history[-1].with_content(
-                history[-1].content
-                + "\n\n[CRITICAL: Do NOT output 'Understood' or plain text. Invoke a tool (e.g. list_files, read_file, or ask_followup_question) immediately.]"
+            cleaned: list[ChatMessage] = []
+            for m in history[:-1]:
+                if m.role == MessageRole.ASSISTANT and not m.openai_tool_calls and not m.tool_calls:
+                    continue
+                if m.role == MessageRole.USER and "[ERROR] You did not use a tool" in m.content:
+                    continue
+                cleaned.append(m)
+            cleaned.append(
+                history[-1].with_content(
+                    history[-1].content
+                    + "\n\n[CRITICAL: Invoke a tool from # Tools right now (e.g. list_files, read_file, or ask_followup_question). Do NOT output plain text.]"
+                )
             )
+            history = cleaned
         while len(history) > 1:
             h_tokens = await self._tokenizer.count_messages_tokens(history)
             if h_tokens <= rem_history_cap:
