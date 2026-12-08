@@ -12,11 +12,6 @@ from src.ports.outbound.prompt_transpiler_port import IPromptTranspiler
 _PERSIAN_REPLY_DIRECTIVE = "\n\n(Reply in Persian; keep code and identifiers in English.)"
 _USER_MSG_RE = re.compile(r"<user_message>(.*?)</user_message>", re.DOTALL | re.IGNORECASE)
 _ENV_DETAILS_RE = re.compile(r"\s*<environment_details>.*?</environment_details>\s*", re.DOTALL | re.IGNORECASE)
-_TECH_KEYWORDS_RE = re.compile(
-    r"(?:کد|فایل|ارور|خطا|باگ|تست|متد|کلاس|سرویس|دیتابیس|داکر|کنترلر|"
-    r"code|file|error|bug|fix|test|api|sql|docker|nginx|laravel|react|python|go)",
-    re.IGNORECASE,
-)
 
 
 def _split_user_and_env(raw_prompt: str) -> tuple[str, str]:
@@ -49,8 +44,7 @@ class BilingualPromptTranspilerStage(IPipelineStage):
             return context
 
         probe = ChatMessage(role=MessageRole.USER, content=core_text)
-        is_short_chat = len(core_text) < 20 and not _TECH_KEYWORDS_RE.search(core_text)
-        if not probe.contains_persian() or is_short_chat:
+        if not probe.contains_persian():
             context.transpiled_prompt = core_text
             setattr(context, "was_transpiled", False)
             return context

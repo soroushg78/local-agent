@@ -44,21 +44,21 @@ async def test_s1_compacts_large_workspace_tree_on_active_turn() -> None:
 
 
 @pytest.mark.asyncio
-async def test_s2_bypasses_short_greeting_and_preserves_env_on_tech_persian() -> None:
+async def test_s2_translates_all_persian_and_preserves_env() -> None:
     transpiler = _CountingTranspiler()
     stage = BilingualPromptTranspilerStage(transpiler)
 
     env = "<environment_details>\n# VSCode Visible Files\napp/User.php\n</environment_details>"
     greeting_ctx = PipelineContext.create_initial("g-1", f"<user_message>\nسلام\n</user_message>\n{env}")
     res_g = await stage.execute(greeting_ctx)
-    assert res_g.was_transpiled is False
-    assert res_g.transpiled_prompt == "سلام"
-    assert len(transpiler.calls) == 0
+    assert res_g.was_transpiled is True
+    assert transpiler.calls == ["سلام"]
+    assert "<environment_details>" in res_g.messages[0].content
 
     tech_ctx = PipelineContext.create_initial("t-1", f"<user_message>\nفایل app/User.php رو بررسی کن\n</user_message>\n{env}")
     res_t = await stage.execute(tech_ctx)
     assert res_t.was_transpiled is True
-    assert transpiler.calls == ["فایل app/User.php رو بررسی کن"]
+    assert transpiler.calls == ["سلام", "فایل app/User.php رو بررسی کن"]
     assert "<environment_details>" in res_t.messages[0].content
 
 
