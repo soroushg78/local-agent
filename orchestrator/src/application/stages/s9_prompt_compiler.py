@@ -153,6 +153,18 @@ class KvAlignedPromptCompiler(IPipelineStage):
             h_tokens = await self._tokenizer.count_messages_tokens(history)
             if h_tokens <= rem_history_cap:
                 break
+            oversized_idx = next(
+                (i for i, m in enumerate(history) if len(m.content) > 1600 and "--- File Contents ---" in m.content),
+                None,
+            )
+            if oversized_idx is not None:
+                msg = history[oversized_idx]
+                cut_at = msg.content.find("--- File Contents ---")
+                kept = msg.content[: cut_at + 900].rstrip()
+                history[oversized_idx] = msg.with_content(
+                    f"{kept}\n\n[... file contents truncated for context budget; call read_file on individual files if needed ...]"
+                )
+                continue
             history.pop(0)
             while len(history) > 1 and history[0].role == MessageRole.TOOL:
                 history.pop(0)
