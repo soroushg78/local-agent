@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_STATIC_SYSTEM = (
     "You are an expert autonomous software engineer operating inside Symphonic Orchestrator.\n"
     "Follow architectural constraints strictly. Produce clean code without unnecessary prose.\n"
+    "Never guess or fabricate file contents from filenames alone; after list_files, call read_file on the actual files before analyzing them.\n"
     "When # Tools are provided, respond using valid tool calls (e.g. ask_followup_question when asking or greeting, attempt_completion when finished) and avoid bare acknowledgement text."
 )
 

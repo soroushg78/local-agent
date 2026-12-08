@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 import urllib.parse
@@ -102,7 +103,9 @@ async def chat_completions(payload: ChatCompletionRequest, request: Request) -> 
     domain_msgs, was_transpiled, english_spec, raw_prompt = await _prepare_messages(payload, container)
     gen_config = _build_gen_config(payload, container)
     model_id = payload.model or container.settings.served_model_name
-    session_id = request.headers.get("x-session-id") or request.headers.get("x-request-id") or uuid.uuid4().hex[:8]
+    first_non_sys = next((m.content for m in domain_msgs if m.role != MessageRole.SYSTEM and m.content.strip()), "")
+    stable_sid = hashlib.sha256(first_non_sys.encode("utf-8")).hexdigest()[:12] if first_non_sys else uuid.uuid4().hex[:8]
+    session_id = request.headers.get("x-session-id") or request.headers.get("x-request-id") or stable_sid
     trace = container.prompt_trace_logger.start_trace(
         session_id=session_id,
         model_id=model_id,
