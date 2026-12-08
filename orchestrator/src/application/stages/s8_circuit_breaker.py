@@ -58,7 +58,7 @@ class CircuitBreakerGuardStage(IPipelineStage):
         if count == 2:
             context.temperature = 0.45
             context.repeat_penalty = 1.18
-            context.messages.append(ChatMessage(role=MessageRole.SYSTEM, content=LOOP_WARNING_MSG))
+            context.messages.append(ChatMessage(role=MessageRole.USER, content=LOOP_WARNING_MSG))
             await self._emit_telemetry(context.session_id, "CIRCUIT_BREAKER_WARNING", fingerprint, count)
             logger.warning(
                 "Circuit breaker warning (count=2) for %s; adjusted temperature=0.45",

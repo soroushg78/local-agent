@@ -135,7 +135,19 @@ class KvAlignedPromptCompiler(IPipelineStage):
         if is_retry_turn and history:
             history[-1] = history[-1].with_content(
                 history[-1].content
-                + "\n\n[CRITICAL: Invoke a tool from # Tools right now (e.g. list_files, read_file, or ask_followup_question). Do NOT output plain text.]"
+                + "\n\n[CRITICAL: Invoke a tool from # Tools right now (e.g. list_files, read_file, or attempt_completion). Do NOT output plain text.]"
+            )
+        ask_count = 0
+        for m in history:
+            for tc in m.openai_tool_calls:
+                fn = tc.get("function")
+                if isinstance(fn, dict) and fn.get("name") == "ask_followup_question":
+                    ask_count += 1
+                    break
+        if ask_count >= 2 and history:
+            history[-1] = history[-1].with_content(
+                history[-1].content
+                + "\n\n[INSTRUCTION: The user already answered your questions. Do NOT call ask_followup_question again. Call attempt_completion with the complete answer (or read_file/list_files if more details are needed) right now.]"
             )
         while len(history) > 1:
             h_tokens = await self._tokenizer.count_messages_tokens(history)
