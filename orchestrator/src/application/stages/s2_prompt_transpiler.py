@@ -62,11 +62,12 @@ class BilingualPromptTranspilerStage(IPipelineStage):
 
             if result.was_translated:
                 for idx in range(len(context.messages) - 1, -1, -1):
-                    if context.messages[idx].role == MessageRole.USER:
-                        _, msg_env = _split_user_and_env(context.messages[idx].content)
+                    msg = context.messages[idx]
+                    if msg.role == MessageRole.USER or "<user_message>" in msg.content.lower():
+                        _, msg_env = _split_user_and_env(msg.content)
                         env_suffix = f"\n{msg_env}" if msg_env else (f"\n{env_block}" if env_block else "")
                         updated = f"{result.english_spec}{_PERSIAN_REPLY_DIRECTIVE}{env_suffix}"
-                        context.messages[idx] = context.messages[idx].with_content(updated)
+                        context.messages[idx] = msg.with_content(updated)
                         break
         except (TranspilationError, Exception):
             context.transpiled_prompt = core_text

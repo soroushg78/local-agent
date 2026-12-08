@@ -11,6 +11,10 @@ from src.domain.entities.chat_message import ChatMessage, MessageRole
 from src.ports.inbound.pipeline_stage_port import ContextT, IPipelineStage
 
 _PATH_TAG_RE = re.compile(r"<path>\s*(.*?)\s*</path>", re.DOTALL | re.IGNORECASE)
+_FOLDER_CONTENT_RE = re.compile(
+    r"(<folder_content\b[^>]*>)(.*?)(</folder_content>)",
+    re.DOTALL | re.IGNORECASE,
+)
 _ENV_DETAILS_RE = re.compile(r"<environment_details>.*?</environment_details>", re.DOTALL | re.IGNORECASE)
 _WORKSPACE_FILES_RE = re.compile(
     r"(# Current Workspace Directory \([^)]+\) Files\s*\n)(.*?)(?=\n# [A-Z]|\Z)",
@@ -131,9 +135,20 @@ class IdeHistorySanitizerStage(IPipelineStage):
 
         return _ENV_DETAILS_RE.sub(_repl, content)
 
+    def _compact_folder_content(self, content: str) -> str:
+        def _repl(match: re.Match[str]) -> str:
+            inner = match.group(2)
+            lines = inner.splitlines()
+            if len(lines) > 60:
+                return f"{match.group(1)}\n[Folder dump compacted ({len(lines)} lines) for context budget. Use list_files/read_file on the mentioned path.]\n{match.group(3)}"
+            return match.group(0)
+
+        return _FOLDER_CONTENT_RE.sub(_repl, content)
+
     def _sanitize_content(self, content: str, msg_name: str | None) -> str:
         step0 = self._compact_environment_details(content, full_compact=True)
-        step1 = self._compact_read_results(step0)
+        step0b = self._compact_folder_content(step0)
+        step1 = self._compact_read_results(step0b)
         if "<read_file_result" in content.lower():
             step2 = step1
         else:
@@ -160,8 +175,8 @@ class IdeHistorySanitizerStage(IPipelineStage):
         for i, msg in enumerate(context.messages):
             if msg.role == MessageRole.SYSTEM:
                 sanitized_messages.append(msg)
-            elif i >= cutoff_idx:
-                compacted = self._compact_environment_details(msg.content, full_compact=False)
+            elif i >= cutoff_idx or "<user_message>" in msg.content.lower():
+                compacted = self._compact_folder_content(self._compact_environment_details(msg.content, full_compact=False))
                 sanitized_messages.append(msg.with_content(compacted) if compacted != msg.content else msg)
             else:
                 sanitized_content = self._sanitize_content(msg.content, msg.name)

@@ -56,7 +56,17 @@ async def _prepare_messages(req: ChatCompletionRequest, container: AppContainer)
         )
         for m in req.messages
     ]
-    last_user_idx = next((i for i in range(len(domain_msgs) - 1, -1, -1) if domain_msgs[i].role == MessageRole.USER), None)
+    last_user_idx = next(
+        (
+            i
+            for i in range(len(domain_msgs) - 1, -1, -1)
+            if (domain_msgs[i].role == MessageRole.USER and not domain_msgs[i].content.lstrip().startswith("<environment_details>"))
+            or "<user_message>" in domain_msgs[i].content.lower()
+        ),
+        None,
+    )
+    if last_user_idx is None:
+        last_user_idx = next((i for i in range(len(domain_msgs) - 1, -1, -1) if domain_msgs[i].role == MessageRole.USER), None)
     if last_user_idx is None:
         return domain_msgs, False, "", ""
     user_msg = domain_msgs[last_user_idx]

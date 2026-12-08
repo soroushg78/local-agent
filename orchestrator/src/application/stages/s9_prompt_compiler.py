@@ -97,7 +97,7 @@ class KvAlignedPromptCompiler(IPipelineStage):
 
         tools_tok = getattr(context, "tools_tokens", 0)
         max_in = (
-            max(0, context.token_budget.total_context - min(context.token_budget.output_reserve, 2048) - tools_tok)
+            max(0, context.token_budget.total_context - min(context.token_budget.output_reserve, 1536) - tools_tok)
             if tools_tok > 0
             else context.token_budget.max_input_tokens
         )
@@ -121,6 +121,11 @@ class KvAlignedPromptCompiler(IPipelineStage):
 
         # Prune oldest history messages if over budget (preserving latest turn & avoiding orphan tool results)
         history = list(non_system_msgs)
+        if history and "[ERROR] You did not use a tool" in history[-1].content:
+            history[-1] = history[-1].with_content(
+                history[-1].content
+                + "\n\n[CRITICAL: Do NOT output 'Understood' or plain text. Invoke a tool (e.g. list_files, read_file, or ask_followup_question) immediately.]"
+            )
         while len(history) > 1:
             h_tokens = await self._tokenizer.count_messages_tokens(history)
             if h_tokens <= rem_history_cap:
